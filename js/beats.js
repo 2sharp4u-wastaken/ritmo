@@ -60,7 +60,7 @@ function finishLog(p, log) {
 }
 
 // ---------- one beat ----------
-function beatScreen(p, beat, onExit, log, result = null) {
+function beatScreen(p, beat, onExit, log, result = null, quiet = false) {
   const st = beatState(p, beat.id);
   let bpm = st.bpm || START;
   const r = result;
@@ -85,18 +85,48 @@ function beatScreen(p, beat, onExit, log, result = null) {
   const busy = on => $$('#ctl button, #back').forEach(b => b.disabled = on);
   $('#listen').onclick = async () => {
     busy(true); await audio.init(); stopSpeaking();
-    await playBeat(p, beat, bpm, { demo: true, bars: 2 });
-    beatScreen(p, beat, onExit, log);
+    await listenLoop(beat, bpm);
+    beatScreen(p, beat, onExit, log, null, true);
   };
   $('#play').onclick = async () => {
     busy(true); await audio.init(); stopSpeaking();
-    if (!await prepareMic(p)) return beatScreen(p, beat, onExit, log);
+    if (!await prepareMic(p)) return beatScreen(p, beat, onExit, log, null, true);
     const m = await playBeat(p, beat, bpm, { bars: BARS });
-    if (!m) return beatScreen(p, beat, onExit, log);
+    if (!m) return beatScreen(p, beat, onExit, log, null, true);
     beatScreen(p, beat, onExit, log, afterRound(p, beat, bpm, m, log));
   };
   if (r) say(r.line, { mood: r.m.stars >= 2 ? 'cheer' : null }).then(() => mood(null));
-  else say(st.plays ? `מקצב ${beat.n}. מוכן? אפשר קודם להקשיב.` : `מקצב ${beat.n}! קודם תקשיב איך הוא נשמע, ואז תנגן איתי.`);
+  else if (!quiet && !st.plays) say('קודם תקשיב איך המקצב נשמע, ואז תנגן איתי.');
+}
+
+// Plays the beat on the synth kit, bar after bar, until the child presses stop.
+function listenLoop(beat, bpm) {
+  return new Promise(resolve => {
+    const iv = 30 / bpm, t0 = audio.now() + 0.25, outLat = (audio.ctx.outputLatency || audio.ctx.baseLatency) || 0;
+    let next = 0, raf = 0, lastSlot = -1;
+    const schedule = () => { // keep about half a second of the beat scheduled ahead
+      if (audio.scheduled.length > 400) audio.scheduled = audio.scheduled.slice(-100); // older sounds have finished
+      for (; t0 + next * iv < audio.now() + 0.5; next++) {
+        const t = t0 + next * iv, s = next % 8;
+        if (s % 2 === 0) audio.click(t, s === 0);
+        audio.drum(t, 'hat'); if (SNARE.includes(s)) audio.drum(t, 'snare'); if (beat.bass.includes(s)) audio.drum(t, 'kick');
+      }
+    };
+    const draw = () => {
+      const slot = Math.floor((audio.now() - outLat - t0) / iv);
+      if (slot >= 0 && slot !== lastSlot) { $$('.bgrid [data-col]').forEach(e => e.classList.toggle('on', +e.dataset.col === slot % 8)); lastSlot = slot; }
+      raf = requestAnimationFrame(draw);
+    };
+    schedule(); draw();
+    const timer = setInterval(schedule, 100);
+    document.body.dataset.awake = '1'; keepAwake(true);
+    $('#ctl').innerHTML = `<div class="row" style="justify-content:center"><span class="chip tnum">🥁 ${bpm}</span><button class="btn primary" id="stop">⏹ עצור</button></div>`;
+    $('#stop').onclick = () => {
+      clearInterval(timer); cancelAnimationFrame(raf); audio.stopAll();
+      document.body.dataset.awake = ''; keepAwake(false);
+      resolve();
+    };
+  });
 }
 
 async function prepareMic(p) {
