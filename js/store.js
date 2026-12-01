@@ -12,7 +12,7 @@ function blankProfile(name, avatar) {
     calib: {},
     skillIdx: 0, skills: {},
     xp: 0, streak: 0, lastSessionDay: '', days: {},
-    sessions: [], rounds: [], weakTally: {},
+    sessions: [], rounds: [], weakTally: {}, beats: {},
     onboarded: false,
   };
 }

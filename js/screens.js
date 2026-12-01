@@ -7,6 +7,7 @@ import * as store from './store.js';
 import { render, coachHTML, say, mood, $, $$, esc, toast, confirmBox, setVoice, hasHebrewVoice, hebrewVoices, voiceChoiceName, chooseVoice, voiceTest, stickHTML } from './ui.js';
 import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
+import { BEATS, BEAT_BY_ID, beatState, beatsMenu } from './beats.js';
 
 const AVATARS = ['🦊', '🐯', '🐼', '🦁', '🐸', '🐙', '🦖', '🐧'];
 
@@ -124,6 +125,7 @@ export function home() {
       <div class="plan">${items.map((s, k) => `${k ? '<span class="dash"></span>' : ''}<div class="st"><span class="ic">${STEP_ICON[s.type]}</span>${STEP_NAME[s.type]}</div>`).join('')}</div>
       <div class="row" style="justify-content:center"><button class="btn primary huge" id="start">${today ? 'עוד אימון' : 'התחל אימון'} ▶</button></div>
     </div>
+    <div class="card row"><span style="font-size:40px">🎸</span><div class="grow"><h3>מקצבי רוק</h3><span class="muted small">${BEATS.length} מקצבים עם מצילה, סנר ובס · ⭐ ${BEATS.reduce((a, b) => a + beatState(p, b.id).stars, 0)}</span></div><button class="btn" id="beats">לנגן ▶</button></div>
     <div class="journey">
       <h2>המסלול שלי</h2>
       ${UNITS.map(u => {
@@ -138,6 +140,7 @@ export function home() {
     <div class="row" style="justify-content:center"><button class="btn quiet" id="parents">👪 אזור הורים</button></div>`);
   say(line);
   $('#start').onclick = async () => { await audio.init(); runSession(p, home); };
+  $('#beats').onclick = async () => { await audio.init(); beatsMenu(p, home); };
   $('#parents').onclick = () => parentGate();
   $('#who').onclick = () => { store.setActive(null); picker(); };
 }
@@ -223,6 +226,9 @@ function skills(p, el) {
     ${SKILLS.map((s, i) => { const ss = store.skillState(p, s.id), state = ss.mastered ? '<span class="pill ok">הושלם</span>' : i === p.skillIdx ? '<span class="pill now">עכשיו</span>' : '<span class="pill lock">נעול</span>';
       return `<tr><td><b>${esc(s.title)}</b><br><span class="muted small" style="direction:ltr;display:inline-block">${stickHTML(s.pattern)}</span></td><td>${state}</td><td class="tnum">${ss.bpm || (ss.mastered ? targetOf(p, s) : '—')}</td><td class="tnum">${targetOf(p, s)}</td><td class="tnum">${ss.rounds}</td><td class="tnum">${ss.tests.length ? ss.tests.map(t => t.pass ? '✓' : '✗').join(' ') : '—'}</td></tr>`; }).join('')}
     </tbody></table></div>
+    <div class="card scroll"><h3 style="margin-bottom:8px">🎸 מקצבי רוק</h3><table class="tbl"><thead><tr><th>מקצב</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
+      ${BEATS.map(b => { const bs = beatState(p, b.id); return `<tr><td>${b.n}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
+    </tbody></table></div>
     <div class="card col"><h3>שינוי שלב ידני</h3><p class="muted small">המאמן מתקדם לבד לפי מבחנים. השתמשו בזה רק אם המורה כבר לימד שלב, או אם הילד צריך לחזור אחורה.</p>
       <div class="row"><button class="btn" id="prev">שלב אחורה</button><button class="btn" id="skip">דלג לשלב הבא</button></div></div>`;
   $('#skip').onclick = async () => {
@@ -242,10 +248,10 @@ function skills(p, el) {
 function history(p, el) {
   const ss = [...p.sessions].reverse().slice(0, 40);
   el.innerHTML = `<div class="card scroll"><table class="tbl"><thead><tr><th>תאריך</th><th>דקות</th><th>סיבובים</th><th>הכי טוב</th><th>נקודות</th><th>אירועים</th></tr></thead><tbody>
-    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
+    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">סיבובים אחרונים</h3><table class="tbl"><thead><tr><th>שלב</th><th>סוג</th><th>מהירות</th><th>ציון</th><th>סטייה ממוצעת</th><th>הערות</th></tr></thead><tbody>
-    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc(SKILL_BY_ID[r.skill]?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
+    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', beat: 'מקצב' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 

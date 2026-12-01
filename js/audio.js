@@ -94,6 +94,23 @@ class Engine {
     const s = c.createBufferSource(), g = c.createGain(); g.gain.value = vol; s.buffer = b; s.connect(g).connect(this.master); s.start(t);
     this.scheduled.push(s);
   }
+  // Synth drum kit for the rock-beats game: 'hat' (closed cymbal), 'snare', 'kick'.
+  drum(t, kind, vol = 1) {
+    const c = this.ctx;
+    if (kind === 'kick') {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+      g.gain.setValueAtTime(0.9 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.32); this.scheduled.push(o);
+      return;
+    }
+    if (!this.noise) { const len = c.sampleRate * 0.3, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this.noise = b; }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), dur = kind === 'hat' ? 0.05 : 0.18;
+    s.buffer = this.noise; f.type = kind === 'hat' ? 'highpass' : 'bandpass'; f.frequency.value = kind === 'hat' ? 7000 : 1800;
+    g.gain.setValueAtTime((kind === 'hat' ? 0.3 : 0.7) * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.02); this.scheduled.push(s);
+    if (kind === 'snare') this._tone(t, 190, 0.35 * vol, 0.1, 'triangle', 0.001);
+  }
   sfx(name) {
     if (!this.ctx) return; const t = this.ctx.currentTime + 0.02;
     const seq = {
