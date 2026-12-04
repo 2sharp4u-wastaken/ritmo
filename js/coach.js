@@ -60,6 +60,13 @@ export function planSession(p, now = Date.now()) {
 }
 
 // Called after each graded lesson round. Mutates skill state and returns what the coach decided.
+// How far to speed up after a good round: a clean round earns a big jump instead of the usual small step,
+// so a child who already plays well isn't stuck repeating the same exercise 4 bpm at a time.
+export function speedUp(bpm, target, score) {
+  const step = score >= 92 ? Math.min(12, Math.max(8, Math.round((target - bpm) / 4) * 2)) : score >= 85 ? 6 : STEP;
+  return target - bpm - step < STEP ? target - bpm : step; // no tiny last step: go straight to the target
+}
+
 export function afterLessonRound(p, skill, bpm, m) {
   const st = skillState(p, skill.id), target = targetOf(p, skill), floor = Math.max(36, startOf(p, skill) - 8);
   st.rounds++; st.lastTs = Date.now(); st.best = Math.max(st.best, m.score >= 75 ? bpm : 0);
@@ -68,14 +75,15 @@ export function afterLessonRound(p, skill, bpm, m) {
   let change = 0, decision = 'same';
   if (m.score >= 80) {
     st.fails = 0;
-    if (bpm < target) { change = Math.min(STEP, target - bpm); decision = 'faster'; }
+    if (bpm < target) { change = speedUp(bpm, target, m.score); decision = 'faster'; }
   } else if (m.score < 55) {
     st.fails++;
     if (st.fails >= 2 && bpm > floor) { change = -STEP; st.fails = 0; decision = 'slower'; }
   } else st.fails = 0;
   st.bpm = Math.max(floor, Math.min(target, bpm + change));
+  // ready for the test after one excellent round at target, or two good ones
   const lastTwo = st.recent.slice(-2);
-  const testReady = lastTwo.length === 2 && lastTwo.every(r => r.bpm >= target && r.score >= 80);
+  const testReady = (bpm >= target && m.score >= 90) || (lastTwo.length === 2 && lastTwo.every(r => r.bpm >= target && r.score >= 80));
   return { decision, nextBpm: st.bpm, testReady };
 }
 
