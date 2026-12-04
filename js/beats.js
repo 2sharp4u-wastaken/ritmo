@@ -4,7 +4,7 @@
 // (every 8th, wherever any drum plays), and slots with snare or bass should sound louder.
 import { audio } from './audio.js';
 import { Grader, TIPS } from './grader.js';
-import { speedUp } from './coach.js';
+import { speedUp, SPEEDUP_SCORE } from './coach.js';
 import * as store from './store.js';
 import { render, coachHTML, say, mood, $, $$, esc, sleep, confetti, keepAwake, starsHTML, stopSpeaking } from './ui.js';
 import { calibrationFlow, ensureMic, applyCalib, micErrorHTML } from './calib.js';
@@ -206,7 +206,7 @@ function afterRound(p, beat, bpm, m, log) {
   st.plays++; st.lastTs = Date.now(); st.best = Math.max(st.best, m.score);
   if (bpm >= START) st.stars = Math.max(st.stars, m.stars);
   let decision = null;
-  if (m.score >= 85 && bpm < TARGET) { st.bpm = bpm + speedUp(bpm, TARGET, m.score); decision = 'faster'; }
+  if (m.score >= SPEEDUP_SCORE && bpm < TARGET) { st.bpm = bpm + speedUp(bpm, TARGET, m.score); decision = 'faster'; }
   else if (m.score < 55 && bpm > FLOOR) { st.bpm = bpm - STEP; decision = 'slower'; }
   else st.bpm = bpm;
   const xp = Math.round(m.score / 10) + m.stars * 2; p.xp += xp;

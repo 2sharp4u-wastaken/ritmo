@@ -52,7 +52,7 @@ export function planSession(p, now = Date.now()) {
     const isNew = st.rounds === 0;
     const stale = st.lastTs && now - st.lastTs > 4 * DAY;
     const avg = roundSeconds(st.bpm || startOf(p, s));
-    const rounds = Math.max(3, Math.min(10, Math.floor((budget - used - (isNew ? 40 : 0)) / avg)));
+    const rounds = Math.max(3, Math.min(6, Math.floor((budget - used - (isNew ? 40 : 0)) / avg)));
     // a parent can send the child straight to the test ("דילוג למבחן" in the parents' area)
     steps.push({ type: 'lesson', skillId: s.id, isNew, demo: (isNew || stale) && !st.testNext, rounds, testNow: !!st.testNext });
   }
@@ -64,9 +64,10 @@ export function planSession(p, now = Date.now()) {
 // How far to speed up after a good round: a clean round earns a big jump instead of the usual small step,
 // so a child who already plays well isn't stuck repeating the same exercise 4 bpm at a time.
 export function speedUp(bpm, target, score) {
-  const step = score >= 92 ? Math.min(12, Math.max(8, Math.round((target - bpm) / 4) * 2)) : score >= 85 ? 6 : STEP;
+  const step = score >= 90 ? Math.min(12, Math.max(8, Math.round((target - bpm) / 4) * 2)) : score >= 80 ? 8 : 6;
   return target - bpm - step < STEP ? target - bpm : step; // no tiny last step: go straight to the target
 }
+export const SPEEDUP_SCORE = 70; // a decent round is enough to move on; the test at target checks the real thing
 
 export function afterLessonRound(p, skill, bpm, m) {
   const st = skillState(p, skill.id), target = targetOf(p, skill), floor = Math.max(36, startOf(p, skill) - 8);
@@ -74,17 +75,22 @@ export function afterLessonRound(p, skill, bpm, m) {
   st.recent = [...(st.recent || []), { bpm, score: m.score }].slice(-6);
   st.fails = st.fails || 0;
   let change = 0, decision = 'same';
-  if (m.score >= 80) {
+  const prev = st.recent[st.recent.length - 2];
+  if (m.score >= SPEEDUP_SCORE) {
     st.fails = 0;
     if (bpm < target) { change = speedUp(bpm, target, m.score); decision = 'faster'; }
   } else if (m.score < 55) {
     st.fails++;
     if (st.fails >= 2 && bpm > floor) { change = -STEP; st.fails = 0; decision = 'slower'; }
-  } else st.fails = 0;
+  } else {
+    st.fails = 0;
+    // two middling rounds in a row at the same tempo: move on anyway rather than repeat it again
+    if (prev && prev.bpm === bpm && prev.score >= 55 && bpm < target) { change = Math.min(STEP, target - bpm); decision = 'faster'; }
+  }
   st.bpm = Math.max(floor, Math.min(target, bpm + change));
-  // ready for the test after one excellent round at target, or two good ones
-  const lastTwo = st.recent.slice(-2);
-  const testReady = (bpm >= target && m.score >= 90) || (lastTwo.length === 2 && lastTwo.every(r => r.bpm >= target && r.score >= 80));
+  // ready for the test after one very good round at target, two decent ones, or any three: the test decides
+  const atTarget = n => { const l = st.recent.slice(-n); return l.length === n && l.every(r => r.bpm >= target); };
+  const testReady = (bpm >= target && m.score >= 85) || (atTarget(2) && st.recent.slice(-2).every(r => r.score >= 75)) || atTarget(3);
   return { decision, nextBpm: st.bpm, testReady };
 }
 

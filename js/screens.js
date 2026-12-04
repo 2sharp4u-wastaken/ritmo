@@ -139,11 +139,12 @@ export function home() {
       }).join('')}
     </div>
     <div class="row" style="justify-content:center"><button class="btn quiet" id="parents">👪 אזור הורים</button></div>
-    <p class="center muted small tnum">גרסה ${APP_VERSION}</p>`);
+    <p class="center muted small tnum">גרסה ${APP_VERSION} · <button class="btn quiet" id="homeUpd" style="min-height:0;padding:0;font-size:inherit">בדיקת עדכון</button></p>`);
   say(line);
   $('#start').onclick = async () => { await audio.init(); runSession(p, home); };
   $('#beats').onclick = async () => { await audio.init(); beatsMenu(p, home); };
   $('#parents').onclick = () => parentGate();
+  $('#homeUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#who').onclick = () => { store.setActive(null); picker(); };
 }
 
