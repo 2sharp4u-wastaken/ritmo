@@ -30,6 +30,27 @@ export class Grader {
     // ignore click echoes only below this level, never as loud as a real stroke
     this.gate = hitLevel ? Math.min(bleed * 1.7, hitLevel * 0.45) : bleed * 1.7;
     this.w = windows(round.iv); this.extra = 0; this.ignored = 0; this.raw = [];
+    this.hitLevel = hitLevel; this.countIn = []; this.echo = null;
+  }
+  // During the count-in the mic hears the metronome itself, at the same delay after every click; a child
+  // tapping along drifts more than that. Learn the echo's delay and loudness (strong clicks are ~1.45x louder),
+  // calibrated or not, so a silent child isn't graded on the metronome.
+  learnEcho() {
+    const cis = this.r.clicks.filter(c => c.countIn), cand = [];
+    cis.forEach(c => this.countIn.forEach(o => { const d = o.time - c.t; if (d >= 0 && d < 0.3) cand.push({ d, c, norm: o.peak / (c.strong ? 1.45 : 1) }); }));
+    let best = null;
+    for (const a of cand) {
+      const same = cis.map(c => cand.find(x => x.c === c && Math.abs(x.d - a.d) <= 0.004)).filter(Boolean);
+      if (same.length < 3) continue;
+      const norm = Math.max(...same.map(x => x.norm));
+      if (this.hitLevel && norm > this.hitLevel * 0.6) continue; // as loud as real strokes: that was the child
+      if (!best || same.length > best.n || (same.length === best.n && norm < best.norm)) best = { n: same.length, delay: med(same.map(x => x.d)), norm };
+    }
+    if (best) this.echo = { delay: best.delay, norm: best.norm };
+  }
+  isEcho(o) {
+    if (!this.echo) return false;
+    return this.r.clicks.some(c => !c.countIn && Math.abs(o.time - (c.t + this.echo.delay)) < 0.012 && o.peak < this.echo.norm * (c.strong ? 1.45 : 1) * 1.6);
   }
   // returns {note, judgement, offset} for a matched stroke, {extra:true} for a stray, or null if ignored
   onset(o) {
@@ -39,8 +60,10 @@ export class Grader {
       }
     }
     const t = o.time - this.latency;
+    if (t < this.r.t0 - this.w.max) { this.countIn.push(o); this.learnEcho(); return null; } // count-in
+    if (this.isEcho(o)) { this.ignored++; return null; }
     this.raw.push({ t, peak: o.peak });
-    if (t < this.r.t0 - this.w.max || t > this.r.end + this.w.max) return null; // count-in or after the end
+    if (t > this.r.end + this.w.max) return null; // after the end
     let best = null, bd = Infinity;
     for (const n of this.r.notes) {
       if (n.match) continue;

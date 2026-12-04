@@ -272,7 +272,7 @@ function settings(p, el) {
       <div class="setrow"><span class="lbl"><b>עוצמת טיק-טק</b></span><input type="range" id="vol" min="0.2" max="1" step="0.05" value="${S.volume}" style="flex:1;min-width:150px"></div>
     </div>
     <div class="card col"><h3>כיול</h3>
-      ${['pad', 'pillow'].map(k => `<p class="small">${k === 'pad' ? 'פד' : 'כרית'}: ${c[k] ? `כויל ${new Date(c[k].ts).toLocaleDateString('he-IL')} · עיכוב ${Math.round(c[k].latency * 1000)}ms` : 'לא כויל'}</p>`).join('')}
+      ${['pad', 'pillow'].map(k => `<p class="small">${k === 'pad' ? 'פד' : 'כרית'}: ${c[k] && c[k].method === 'skipped' ? 'דילגו על הכיול (ערכים רגילים)' : c[k] ? `כויל ${new Date(c[k].ts).toLocaleDateString('he-IL')} · עיכוב ${Math.round(c[k].latency * 1000)}ms` : 'לא כויל'}</p>`).join('')}
       <p class="muted small">כיילו מחדש כשמחליפים מכשיר, מקום, אוזניות (במיוחד בלוטות׳) או כשהבדיקה נראית לא מדויקת.</p>
       <div><button class="btn" id="recal">כיול מחדש (${S.surface === 'pad' ? 'פד' : 'כרית'})</button></div></div>
     <div class="card col"><h3>מתופפים</h3>

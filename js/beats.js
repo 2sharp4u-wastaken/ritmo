@@ -90,7 +90,8 @@ function beatScreen(p, beat, onExit, log, result = null, quiet = false) {
   };
   $('#play').onclick = async () => {
     busy(true); await audio.init(); stopSpeaking();
-    if (!await prepareMic(p)) return beatScreen(p, beat, onExit, log, null, true);
+    const hadCalib = !!store.calib(p);
+    if (!await prepareMic(p) || !hadCalib) return beatScreen(p, beat, onExit, log, null, true); // calibration replaced the screen
     const m = await playBeat(p, beat, bpm, { bars: BARS });
     if (!m) return beatScreen(p, beat, onExit, log, null, true);
     beatScreen(p, beat, onExit, log, afterRound(p, beat, bpm, m, log));
@@ -120,7 +121,7 @@ function listenLoop(beat, bpm) {
     schedule(); draw();
     const timer = setInterval(schedule, 100);
     document.body.dataset.awake = '1'; keepAwake(true);
-    $('#ctl').innerHTML = `<div class="row" style="justify-content:center"><span class="chip tnum">🥁 ${bpm}</span><button class="btn primary" id="stop">⏹ עצור</button></div>`;
+    $('#lastResult')?.remove(); $('#ctl').innerHTML = `<div class="row" style="justify-content:center"><span class="chip tnum">🥁 ${bpm}</span><button class="btn primary" id="stop">⏹ עצור</button></div>`;
     $('#stop').onclick = () => {
       clearInterval(timer); cancelAnimationFrame(raf); audio.stopAll();
       document.body.dataset.awake = ''; keepAwake(false);
@@ -182,7 +183,7 @@ function playBeat(p, beat, bpm, { demo = false, bars = BARS }) {
       raf = requestAnimationFrame(draw);
     };
     draw();
-    $('#ctl').innerHTML = `<div class="row" style="justify-content:center"><span class="chip tnum">🥁 ${bpm}</span><button class="btn" id="stop">⏹ עצור</button></div>`;
+    $('#lastResult')?.remove(); $('#ctl').innerHTML = `<div class="row" style="justify-content:center"><span class="chip tnum">🥁 ${bpm}</span><button class="btn" id="stop">⏹ עצור</button></div>`;
     let finished = false;
     const done = val => {
       if (finished) return; finished = true;
@@ -220,7 +221,7 @@ function afterRound(p, beat, bpm, m, log) {
 
 function resultHTML({ m, xp, decision, nextBpm }) {
   const C = 2 * Math.PI * 52, col = m.score >= 75 ? 'var(--mint)' : m.score >= 60 ? 'var(--sun)' : 'var(--berry)';
-  return `<div class="card col">
+  return `<div class="card col" id="lastResult">
     <div class="fb">
       <svg class="ring" viewBox="0 0 130 130" aria-label="ציון ${m.score}"><circle class="bg" cx="65" cy="65" r="52"/>
         <circle class="fg" id="ringFg" cx="65" cy="65" r="52" stroke="${col}" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 65 65)"/>

@@ -40,14 +40,26 @@ const shell = (inner) => render(`
   ${coachHTML('')}
   <div class="card col" id="calBody">${inner}</div>`);
 
+// Skipped calibration: typical values, so practice can start right away. The metronome's own echo
+// is still learned during each round's count-in (see Grader.learnEcho).
+async function skipCalibration(p) {
+  const mic = await ensureMic();
+  if (!mic.ok) return false;
+  p.calib[p.settings.surface] = { threshold: 0.02, noise: 0, hitLevel: 0, latency: 0.08, bleed: 0, method: 'skipped', ts: Date.now() };
+  store.save(); applyCalib(p);
+  toast('דילגנו על הכיול. אפשר לכייל מאזור ההורים.');
+  return true;
+}
+
 // Full calibration. Returns true when saved.
 export async function calibrationFlow(p, { fromParents = false } = {}) {
   const surf = p.settings.surface, isPad = surf === 'pad';
   shell(`<p>הניחו את הטלפון או המחשב על השולחן, בערך מטר מה${isPad ? 'פד' : 'כרית'}, במקום שקט.</p>
     <p class="muted small">${p.settings.headphones ? 'אוזניות מחוברות: נכייל עם תיפוף יחד עם הטיק.' : 'בלי אוזניות: הרמקול צריך להיות פתוח בעוצמה בינונית.'}</p>
-    <button class="btn primary" id="go">מתחילים</button>`);
+    <div class="row"><button class="btn primary" id="go">מתחילים</button><button class="btn quiet" id="skip">דילוג על הכיול</button></div>
+    <p class="muted small">אפשר לדלג ולכייל מאוחר יותר מאזור ההורים. בלי כיול הבדיקה פחות מדויקת.</p>`);
   say(`עכשיו אני לומד איך נשמע ה${isPad ? 'פד' : 'כרית'} שלך. זה לוקח דקה.`);
-  await new Promise(r => $('#go').onclick = r);
+  if (await new Promise(r => { $('#go').onclick = () => r(false); $('#skip').onclick = () => r(true); })) return skipCalibration(p);
   const mic = await ensureMic();
   if (!mic.ok) { $('#calBody').innerHTML = micErrorHTML(mic.reason) + `<button class="btn" id="retry">נסו שוב</button>`; say('אני לא שומע את המיקרופון. בקש עזרה מאבא או אמא.'); await new Promise(r => $('#retry').onclick = r); return calibrationFlow(p, { fromParents }); }
   audio.setProfile(surf);
@@ -76,9 +88,10 @@ export async function calibrationFlow(p, { fromParents = false } = {}) {
   }
   offM();
   if (peaks.length < 5) {
-    $('#calBody').innerHTML = `<div class="notice err">לא הצלחתי לשמוע מספיק מכות. נסו לקרב את המכשיר, לבדוק שהמיקרופון לא מכוסה, או לעבור ל${isPad ? 'פד' : 'משטח'} אחר.</div><button class="btn" id="retry">נסו שוב</button>`;
+    $('#calBody').innerHTML = `<div class="notice err">לא הצלחתי לשמוע מספיק מכות. נסו לקרב את המכשיר, לבדוק שהמיקרופון לא מכוסה, או לעבור ל${isPad ? 'פד' : 'משטח'} אחר.</div><div class="row"><button class="btn" id="retry">נסו שוב</button><button class="btn quiet" id="skip">דילוג על הכיול</button></div>`;
     await say('לא שמעתי מספיק מכות. בוא ננסה שוב.');
-    await new Promise(r => $('#retry').onclick = r); return calibrationFlow(p, { fromParents });
+    if (await new Promise(r => { $('#retry').onclick = () => r(false); $('#skip').onclick = () => r(true); })) return skipCalibration(p);
+    return calibrationFlow(p, { fromParents });
   }
   const mp = med(peaks);
   const threshold = Math.max(noise.p90 * 2.5, mp * 0.22, 0.002);
