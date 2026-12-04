@@ -230,7 +230,9 @@ function skills(p, el) {
       ${BEATS.map(b => { const bs = beatState(p, b.id); return `<tr><td>${b.n}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
     <div class="card col"><h3>שינוי שלב ידני</h3><p class="muted small">המאמן מתקדם לבד לפי מבחנים. השתמשו בזה רק אם המורה כבר לימד שלב, או אם הילד צריך לחזור אחורה.</p>
-      <div class="row"><button class="btn" id="prev">שלב אחורה</button><button class="btn" id="skip">דלג לשלב הבא</button></div></div>`;
+      <div class="row"><button class="btn" id="prev">שלב אחורה</button><button class="btn" id="skip">דלג לשלב הבא</button>${store.allDone(p) ? '' : `<button class="btn" id="testNow">${store.skillState(p, store.currentSkill(p).id).testNext ? '✓ מבחן באימון הבא (ביטול)' : '🏅 דילוג למבחן'}</button>`}</div>
+      <p class="muted small">"דילוג למבחן": באימון הבא הילד ניגש ישר למבחן של השלב הנוכחי במהירות היעד, בלי סיבובי תרגול. מי שלא עובר ממשיך לתרגל כרגיל.</p></div>`;
+  if ($('#testNow')) $('#testNow').onclick = () => { const ss = store.skillState(p, store.currentSkill(p).id); ss.testNext = !ss.testNext; store.save(); toast(ss.testNext ? 'באימון הבא: מבחן' : 'בוטל'); parents('skills'); };
   $('#skip').onclick = async () => {
     if (store.allDone(p)) return;
     const s = store.currentSkill(p);

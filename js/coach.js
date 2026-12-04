@@ -53,7 +53,8 @@ export function planSession(p, now = Date.now()) {
     const stale = st.lastTs && now - st.lastTs > 4 * DAY;
     const avg = roundSeconds(st.bpm || startOf(p, s));
     const rounds = Math.max(3, Math.min(10, Math.floor((budget - used - (isNew ? 40 : 0)) / avg)));
-    steps.push({ type: 'lesson', skillId: s.id, isNew, demo: isNew || stale, rounds });
+    // a parent can send the child straight to the test ("דילוג למבחן" in the parents' area)
+    steps.push({ type: 'lesson', skillId: s.id, isNew, demo: (isNew || stale) && !st.testNext, rounds, testNow: !!st.testNext });
   }
   steps.push({ type: 'summary' });
   return steps;

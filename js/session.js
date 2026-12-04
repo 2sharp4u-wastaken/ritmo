@@ -137,14 +137,14 @@ async function greet(S) {
     <div class="card col">
       <h2>האימון של היום</h2>
       <div class="plan">${items.map((s, k) => `${k ? '<span class="dash"></span>' : ''}<div class="st"><span class="ic">${ICON[s.type]}</span>${NAME[s.type]}</div>`).join('')}</div>
-      ${sk ? `<p class="center">השיעור: <b>${esc(sk.title)}</b>${lessonStep.isNew ? ' (חדש!)' : ''}</p>` : ''}
+      ${sk ? `<p class="center">${lessonStep.testNow ? '🏅 מבחן' : 'השיעור'}: <b>${esc(sk.title)}</b>${lessonStep.isNew && !lessonStep.testNow ? ' (חדש!)' : ''}</p>` : ''}
       <div class="row" style="justify-content:center"><button class="btn primary huge" id="go">יאללה, מתחילים!</button></div>
     </div>`);
   const parts = [];
   if (items.some(s => s.type === 'warmup')) parts.push('קודם נתחמם');
   if (items.some(s => s.type === 'review')) parts.push(parts.length ? 'אחר כך נעשה חזרה קצרה' : 'קודם נעשה חזרה קצרה');
   if (items.some(s => s.type === 'remedial')) parts.push('תרגיל מיוחד שהכנתי לך');
-  if (sk && lessonStep.type === 'lesson') parts.push((parts.length ? 'ואז ' : 'היום ') + (lessonStep.isNew ? `שיעור חדש: ${sk.title}` : `ממשיכים לתרגל ${sk.title}`));
+  if (sk && lessonStep.type === 'lesson') parts.push((parts.length ? 'ואז ' : 'היום ') + (lessonStep.testNow ? `מבחן: ${sk.title}` : lessonStep.isNew ? `שיעור חדש: ${sk.title}` : `ממשיכים לתרגל ${sk.title}`));
   if (sk && lessonStep.type === 'challenge') parts.push('ואז אתגר מהירות');
   say(`היי ${p.name}! ${parts.join(', ')}.`);
   await waitClick(S, 'go');
@@ -297,6 +297,7 @@ async function feedback(S, m, sk, { kind, decision, nextBpm, extra, focus } = {}
 // ---------- lesson ----------
 async function lesson(S, step, sk) {
   const p = S.p, st = store.skillState(p, sk.id), target = targetOf(p, sk);
+  if (step.testNow) { st.testNext = false; store.save(); return test(S, sk); }
   if (step.demo) {
     frame(S, `<div class="stagecard"><div class="hwinfo"><span>${step.isNew ? 'שיעור חדש' : 'תזכורת'}</span><span>${esc(sk.title)}</span></div>
       <div class="sticking" id="teachStrip">${stickingHTML(sk)}</div><p class="lookhint">${esc(sk.look)}</p></div>`);
