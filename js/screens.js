@@ -8,6 +8,7 @@ import { render, coachHTML, say, mood, $, $$, esc, toast, confirmBox, setVoice, 
 import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
 import { BEATS, BEAT_BY_ID, beatState, beatsMenu } from './beats.js';
+import { APP_VERSION, newerVersion, showUpdateBar } from './version.js';
 
 const AVATARS = ['🦊', '🐯', '🐼', '🦁', '🐸', '🐙', '🦖', '🐧'];
 
@@ -137,7 +138,8 @@ export function home() {
           }).join('')}</div></div>`;
       }).join('')}
     </div>
-    <div class="row" style="justify-content:center"><button class="btn quiet" id="parents">👪 אזור הורים</button></div>`);
+    <div class="row" style="justify-content:center"><button class="btn quiet" id="parents">👪 אזור הורים</button></div>
+    <p class="center muted small tnum">גרסה ${APP_VERSION}</p>`);
   say(line);
   $('#start').onclick = async () => { await audio.init(); runSession(p, home); };
   $('#beats').onclick = async () => { await audio.init(); beatsMenu(p, home); };
@@ -273,6 +275,7 @@ function settings(p, el) {
       <div class="setrow"><span class="lbl"><b>מהירות דיבור</b></span>${seg('voiceRate', [[0.85, 'איטי'], [1, 'רגיל'], [1.15, 'מהיר']])}</div>
       <div class="setrow"><span class="lbl"><b>עוצמת טיק-טק</b></span><input type="range" id="vol" min="0.2" max="1" step="0.05" value="${S.volume}" style="flex:1;min-width:150px"></div>
     </div>
+    <div class="card col"><h3>גרסה</h3><div class="row"><span class="grow">האפליקציה בגרסה <b class="tnum">${APP_VERSION}</b></span><button class="btn" id="checkUpd">בדיקת עדכונים</button></div></div>
     <div class="card col"><h3>כיול</h3>
       ${['pad', 'pillow'].map(k => `<p class="small">${k === 'pad' ? 'פד' : 'כרית'}: ${c[k] && c[k].method === 'skipped' ? 'דילגו על הכיול (ערכים רגילים)' : c[k] ? `כויל ${new Date(c[k].ts).toLocaleDateString('he-IL')} · עיכוב ${Math.round(c[k].latency * 1000)}ms` : 'לא כויל'}</p>`).join('')}
       <p class="muted small">כיילו מחדש כשמחליפים מכשיר, מקום, אוזניות (במיוחד בלוטות׳) או כשהבדיקה נראית לא מדויקת.</p>
@@ -292,6 +295,7 @@ function settings(p, el) {
   $('#voiceSel').onchange = e => chooseVoice(e.target.value);
   $('#voiceTest').onclick = async e => { const btn = e.currentTarget, log = $('#voiceLog'); btn.disabled = true; log.textContent = ''; await voiceTest(t => { log.textContent += (log.textContent ? '\n' : '') + t; }); btn.disabled = false; };
   $('#vol').oninput = e => { S.volume = +e.target.value; audio.setVolume(S.volume); store.save(); };
+  $('#checkUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#recal').onclick = async () => { await audio.init(); await calibrationFlow(p, { fromParents: true }); parents('settings'); };
   $('#saveName').onclick = () => { const v = $('#rn').value.trim(); if (v) { p.name = v; store.save(); toast('נשמר'); } };
   $('#savePass').onclick = async () => { const v = $('#np').value; if (v.length < 4) return toast('לפחות 4 תווים'); await store.setParentPass(v); $('#np').value = ''; toast('הסיסמה הוחלפה'); };
