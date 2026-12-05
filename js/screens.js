@@ -275,12 +275,6 @@ function settings(p, el) {
       <div class="setrow"><span class="lbl"><b>אורך אימון</b><br><span class="muted small">המאמן מתאים כמה סיבובים יהיו</span></span>${seg('sessionMin', [[5, '5 דק׳'], [10, '10'], [15, '15'], [20, '20']])}</div>
       <div class="setrow"><span class="lbl"><b>משטח</b><br><span class="muted small">משנה מסנן, טיק-טק, יעדי מהירות (כרית: 10% לאט יותר)</span></span>${seg('surface', [['pad', 'פד'], ['pillow', 'כרית / ספר']])}</div>
       <div class="setrow"><span class="lbl"><b>אוזניות</b><br><span class="muted small">עם אוזניות: צלילי עזרה בתחילת שלב, אין סינון טיק-טק</span></span>${seg('headphones', [[false, 'בלי'], [true, 'עם']])}</div>
-      <div class="setrow"><span class="lbl"><b>קול המאמן</b>${hasHebrewVoice() ? '' : '<br><span class="small" style="color:var(--berry)">לא נמצא קול עברי במכשיר. הטקסט מוצג על המסך. באנדרואיד: התקינו "Google דיבור" עם עברית. באייפון זה מובנה.</span>'}</span>${seg('voice', [[true, 'פועל'], [false, 'כבוי']])}</div>
-      <div class="setrow"><span class="lbl"><b>קול</b><br><span class="muted small">אם המאמן שותק, בחרו קול אחר ולחצו "בדיקה". השמירה למכשיר הזה.</span></span>
-        <select id="voiceSel" class="field" style="font-size:16px;padding:8px 12px;max-width:260px;width:auto">${[['', 'אוטומטי'], ...hebrewVoices().map(v => [v.name, v.name + (v.localService ? '' : ' (רשת)')]), ['-', 'ללא בחירה (הדפדפן מחליט)']].map(([v, t]) => `<option value="${esc(v)}"${v === voiceChoiceName() ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
-        <button class="btn" id="voiceTest">בדיקה</button></div>
-      <div id="voiceLog" class="small muted" style="white-space:pre-line;direction:rtl"></div>
-      <div class="setrow"><span class="lbl"><b>מהירות דיבור</b></span>${seg('voiceRate', [[0.85, 'איטי'], [1, 'רגיל'], [1.15, 'מהיר']])}</div>
       <div class="setrow"><span class="lbl"><b>עוצמת טיק-טק</b></span><input type="range" id="vol" min="0.2" max="1" step="0.05" value="${S.volume}" style="flex:1;min-width:150px"></div>
     </div>
     <div class="card col"><h3>גרסה</h3><div class="row"><span class="grow">האפליקציה בגרסה <b class="tnum">${APP_VERSION}</b></span><button class="btn" id="checkUpd">בדיקת עדכונים</button></div></div>
@@ -300,8 +294,8 @@ function settings(p, el) {
     let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
     S[sg.dataset.key] = v; store.save(); setVoice({ on: S.voice, rate: S.voiceRate }); audio.setProfile(S.surface); parents('settings');
   }));
-  $('#voiceSel').onchange = e => chooseVoice(e.target.value);
-  $('#voiceTest').onclick = async e => { const btn = e.currentTarget, log = $('#voiceLog'); btn.disabled = true; log.textContent = ''; await voiceTest(t => { log.textContent += (log.textContent ? '\n' : '') + t; }); btn.disabled = false; };
+  if ($('#voiceSel')) $('#voiceSel').onchange = e => chooseVoice(e.target.value);
+  if ($('#voiceTest')) $('#voiceTest').onclick = async e => { const btn = e.currentTarget, log = $('#voiceLog'); btn.disabled = true; log.textContent = ''; await voiceTest(t => { log.textContent += (log.textContent ? '\n' : '') + t; }); btn.disabled = false; };
   $('#vol').oninput = e => { S.volume = +e.target.value; audio.setVolume(S.volume); store.save(); };
   $('#checkUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#recal').onclick = async () => { await audio.init(); await calibrationFlow(p, { fromParents: true }); parents('settings'); };

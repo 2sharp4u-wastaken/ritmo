@@ -30,7 +30,7 @@ export function mascotSVG() {
 }
 export function coachHTML(text = '', big = false) {
   return `<div class="coach ${big ? 'big' : ''}" id="coach"><div class="mascot" id="mascot">${mascotSVG()}</div>
-    <div class="bubble"><button class="again" id="sayAgain" aria-label="שמע שוב">🔊</button><span id="coachText">${esc(text)}</span></div></div>`;
+    <div class="bubble"><span id="coachText">${esc(text)}</span></div></div>`;
 }
 export function mood(m) { const el = $('#mascot'); if (el) { el.classList.remove('cheer', 'think'); if (m) el.classList.add(m); } }
 
@@ -53,13 +53,15 @@ let speechLocked = !(navigator.userActivation?.hasBeenActive ?? true);
 export function stopSpeaking() { sayId++; try { cancelSpeech(); } catch (e) {} const m = $('#mascot'); if (m) m.classList.remove('talking'); }
 
 // Shows the line in the bubble and speaks it. Resolves when finished (or a reading-time fallback).
+const SPEAK = false;
 export function say(text, opts = {}) {
   lastLine = text;
   const t = $('#coachText'); if (t) t.textContent = text;
   const again = $('#sayAgain'); if (again) again.onclick = () => say(lastLine);
   if (opts.mood !== undefined) mood(opts.mood);
   const fallback = Math.min(9000, 900 + text.length * 55);
-  if (!voiceCfg.on || speechLocked || !('speechSynthesis' in window)) return sleep(opts.wait === false ? 0 : Math.min(fallback, 2500));
+  // the coach no longer reads aloud: its lines are shown as text only
+  if (!SPEAK || !voiceCfg.on || speechLocked || !('speechSynthesis' in window)) return sleep(opts.wait === false ? 0 : Math.min(fallback, 2500));
   return new Promise(res => {
     let done = false; const finish = () => { if (done) return; done = true; const m = $('#mascot'); if (m) m.classList.remove('talking'); res(); };
     const mine = ++sayId;
