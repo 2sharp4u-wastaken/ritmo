@@ -70,7 +70,7 @@ export function gameMenu(G, p, onExit, log = { ts: Date.now(), rounds: 0, xp: 0,
         <span class="meta">${starsHTML(st.stars)}<small>${st.plays ? `🥁 ${st.bpm || G.START}` : 'חדש'}</small></span></button>`; }).join('')}</div>`);
   say(line);
   $('#back').onclick = () => { finishLog(G, p, log); onExit(); };
-  $$('[data-beat]').forEach(b => b.onclick = () => itemScreen(G, p, G.items.find(x => x.id === b.dataset.beat), onExit, log));
+  $$('[data-beat]').forEach(b => b.onclick = () => itemScreen(G, p, G.items.find(x => x.id === b.dataset.beat), onExit, log, null, { listen: true }));
 }
 export const beatsMenu = (p, onExit, log) => gameMenu(ROCK, p, onExit, log);
 
@@ -79,8 +79,10 @@ function finishLog(G, p, log) {
 }
 
 // ---------- one pattern ----------
-function itemScreen(G, p, item, onExit, log, result = null, quiet = false) {
-  const st = gameState(G, p, item.id);
+// Opening a pattern starts listening right away; the arrows flip to the neighbouring pattern without stopping the sound.
+function itemScreen(G, p, item, onExit, log, result = null, { listen = false } = {}) {
+  const st = gameState(G, p, item.id), idx = G.items.indexOf(item);
+  const prev = G.items[idx - 1], next = G.items[idx + 1];
   let bpm = st.bpm || G.START;
   const r = result;
   render(`
@@ -92,32 +94,39 @@ function itemScreen(G, p, item, onExit, log, result = null, quiet = false) {
       ${G.sayCount ? '<div class="saycount" id="saycount" aria-hidden="true"></div>' : ''}
       <p class="lookhint">${item.how ? esc(item.how) + ' ' : ''}${G.hint}</p>
     </div>
+    <div class="row itemnav"><button class="btn" id="prevItem" ${prev ? '' : 'disabled'}>→ ${prev ? `${G.word} ${prev.n}` : ''}</button><span class="muted small tnum">${item.n} / ${G.items.length}</span><button class="btn" id="nextItem" ${next ? '' : 'disabled'}>${next ? `${G.word} ${next.n}` : ''} ←</button></div>
     ${r ? resultHTML(r) : ''}
     <div class="col" id="ctl" style="align-items:center">
       <div class="row" style="justify-content:center"><button class="btn" id="slower" aria-label="לאט יותר">🐢 −</button><span class="chip tnum" id="bpmLbl">🥁 ${bpm}</span><button class="btn" id="faster" aria-label="מהר יותר">+ 🐇</button></div>
-      <div class="row" style="justify-content:center"><button class="btn" id="listen">🔊 להקשיב</button><button class="btn primary huge" id="play">${r ? 'עוד פעם' : 'לנגן!'}</button></div>
+      <div class="row" style="justify-content:center"><button class="btn" id="listen"></button><button class="btn primary huge" id="play">${r ? 'עוד פעם' : 'לנגן!'}</button></div>
     </div>`);
   if (r) requestAnimationFrame(() => { const f = $('#ringFg'); if (f) f.style.strokeDashoffset = 2 * Math.PI * 52 * (1 - r.m.score / 100); });
-  const setBpm = v => { bpm = Math.max(G.FLOOR, Math.min(G.TARGET + 24, v)); st.bpm = bpm; store.save(); $('#bpmLbl').textContent = `🥁 ${bpm}`; };
+  const listenBtn = () => { const b = $('#listen'); if (!b) return; b.textContent = loop ? '⏹ עצור' : '🔊 להקשיב'; };
+  const setBpm = v => { bpm = Math.max(G.FLOOR, Math.min(G.TARGET + 24, v)); st.bpm = bpm; store.save(); $('#bpmLbl').textContent = `🥁 ${bpm}`; if (loop) loopTo(G, item, bpm); };
   $('#slower').onclick = () => setBpm(bpm - STEP);
   $('#faster').onclick = () => setBpm(bpm + STEP);
-  $('#back').onclick = () => { stopSpeaking(); gameMenu(G, p, onExit, log); };
-  const busy = on => $$('#ctl button, #back').forEach(b => b.disabled = on);
+  $('#back').onclick = () => { stopLoop(); stopSpeaking(); gameMenu(G, p, onExit, log); };
+  const go = it => it && itemScreen(G, p, it, onExit, log, null, { listen: true });
+  $('#prevItem').onclick = () => go(prev);
+  $('#nextItem').onclick = () => go(next);
   $('#listen').onclick = async () => {
-    busy(true); await audio.init(); stopSpeaking();
-    await listenLoop(G, item, bpm);
-    itemScreen(G, p, item, onExit, log, null, true);
+    if (loop) stopLoop(); else { await audio.init(); stopSpeaking(); loopTo(G, item, bpm); }
+    listenBtn();
   };
   $('#play').onclick = async () => {
-    busy(true); await audio.init(); stopSpeaking();
+    stopLoop(); $$('#ctl button, #back, .itemnav button').forEach(b => b.disabled = true);
+    await audio.init(); stopSpeaking();
     const hadCalib = !!store.calib(p);
-    if (!await prepareMic(p) || !hadCalib) return itemScreen(G, p, item, onExit, log, null, true); // calibration replaced the screen
+    if (!await prepareMic(p) || !hadCalib) return itemScreen(G, p, item, onExit, log); // calibration replaced the screen
     const m = await playTake(G, p, item, bpm, { bars: BARS });
-    if (!m) return itemScreen(G, p, item, onExit, log, null, true);
+    if (!m) return itemScreen(G, p, item, onExit, log);
     itemScreen(G, p, item, onExit, log, afterRound(G, p, item, bpm, m, log));
   };
+  const btn = $('#listen');
+  if (listen || loop) audio.init().then(() => { if (document.contains(btn)) { loopTo(G, item, bpm); listenBtn(); } });
+  listenBtn();
   if (r) say(r.line, { mood: r.m.stars >= 2 ? 'cheer' : null }).then(() => mood(null));
-  else if (!quiet && !st.plays) say(item.firstSay || G.firstSay);
+  else say(item.firstSay || G.firstSay);
 }
 
 // Moves the playhead (and the big count, if the game shows one) to an 8th-note slot.
@@ -126,34 +135,40 @@ function showSlot(G, slot) {
   const sc = $('#saycount'); if (sc) sc.textContent = slot < 0 ? '' : G.counts[slot];
 }
 
-// Plays the pattern on the synth kit, bar after bar, until the child presses stop.
-function listenLoop(G, item, bpm) {
-  return new Promise(resolve => {
-    const iv = 30 / bpm, t0 = audio.now() + 0.25, outLat = (audio.ctx.outputLatency || audio.ctx.baseLatency) || 0;
-    let next = 0, raf = 0, lastSlot = -1;
-    const schedule = () => { // keep about half a second scheduled ahead
-      if (audio.scheduled.length > 400) audio.scheduled = audio.scheduled.slice(-100); // older sounds have finished
-      for (; t0 + next * iv < audio.now() + 0.5; next++) {
-        const t = t0 + next * iv, s = next % 8;
-        if (s % 2 === 0) audio.click(t, s === 0);
-        item.rows.forEach(r => { if (r.on.includes(s)) audio.drum(t, r.cls); });
-      }
-    };
-    const draw = () => {
-      const slot = Math.floor((audio.now() - outLat - t0) / iv);
-      if (slot >= 0 && slot !== lastSlot) { showSlot(G, slot % 8); lastSlot = slot; }
-      raf = requestAnimationFrame(draw);
-    };
-    schedule(); draw();
-    const timer = setInterval(schedule, 100);
+// The listening loop: plays a pattern on the synth kit, bar after bar, until stopped.
+// loopTo() switches it to another pattern or tempo on the spot, starting a fresh bar.
+let loop = null;
+function loopTo(G, item, bpm) {
+  const fresh = !loop;
+  if (fresh) {
+    loop = { raf: 0, timer: 0 };
     document.body.dataset.awake = '1'; keepAwake(true);
-    $('#lastResult')?.remove(); $('#ctl').innerHTML = `<div class="row" style="justify-content:center"><span class="chip tnum">🥁 ${bpm}</span><button class="btn primary" id="stop">⏹ עצור</button></div>`;
-    $('#stop').onclick = () => {
-      clearInterval(timer); cancelAnimationFrame(raf); audio.stopAll();
-      document.body.dataset.awake = ''; keepAwake(false);
-      resolve();
-    };
-  });
+  } else if (loop.item === item && loop.bpm === bpm) return;
+  else audio.stopAll(); // drop what was already scheduled for the old pattern
+  const L = loop, outLat = (audio.ctx.outputLatency || audio.ctx.baseLatency) || 0;
+  Object.assign(L, { G, item, bpm, iv: 30 / bpm, t0: audio.now() + (fresh ? 0.25 : 0.12), next: 0, lastSlot: -1 });
+  const schedule = () => { // keep about half a second scheduled ahead
+    if (audio.scheduled.length > 400) audio.scheduled = audio.scheduled.slice(-100); // older sounds have finished
+    for (; L.t0 + L.next * L.iv < audio.now() + 0.5; L.next++) {
+      const t = L.t0 + L.next * L.iv, s = L.next % 8;
+      if (s % 2 === 0) audio.click(t, s === 0);
+      L.item.rows.forEach(r => { if (r.on.includes(s)) audio.drum(t, r.cls); });
+    }
+  };
+  const draw = () => {
+    const slot = Math.floor((audio.now() - outLat - L.t0) / L.iv);
+    if (slot >= 0 && slot !== L.lastSlot) { showSlot(L.G, slot % 8); L.lastSlot = slot; }
+    L.raf = requestAnimationFrame(draw);
+  };
+  clearInterval(L.timer); cancelAnimationFrame(L.raf);
+  schedule(); draw();
+  L.timer = setInterval(schedule, 100);
+}
+function stopLoop() {
+  if (!loop) return;
+  clearInterval(loop.timer); cancelAnimationFrame(loop.raf); audio.stopAll();
+  loop = null; showSlot({ counts: [] }, -1);
+  document.body.dataset.awake = ''; keepAwake(false);
 }
 
 async function prepareMic(p) {
