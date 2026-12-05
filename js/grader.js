@@ -100,18 +100,21 @@ export class Grader {
     // keep only true doubles (not runs of a single-hand pattern like R or L alone)
     const singleHand = cyc.every(c => c.hand === cyc[0].hand);
     const dyn = {}, sub = [];
-    if (hit.length >= 8) {
+    // dynMode 'doubles' / 'none': a kick drum and a snare can't be compared by loudness through one mic
+    const mode = this.r.dynMode || 'all';
+    if (hit.length >= 8 && mode !== 'none') {
       if (!singleHand && pairsStart.length) {
         const ratios = [];
         N.forEach((n, i) => { if (pairsStart.includes(n.pos) && n.match && N[i + 1] && N[i + 1].match && !n.acc) ratios.push(N[i + 1].match.peak / n.match.peak); });
         if (ratios.length >= 3) { dyn.double = med(ratios); sub.push(clamp((dyn.double - 0.5) / (lenient ? 0.3 : 0.4))); }
       }
       const hasR = cyc.some(c => c.hand === 'R'), hasL = cyc.some(c => c.hand === 'L');
-      if (hasR && hasL) {
+      if (mode === 'all' && hasR && hasL) {
         const r = hit.filter(n => n.hand === 'R' && !n.acc).map(n => n.match.peak), l = hit.filter(n => n.hand === 'L' && !n.acc).map(n => n.match.peak);
         if (r.length >= 3 && l.length >= 3) { dyn.balance = med(l) / med(r); sub.push(clamp(1 - Math.abs(Math.log(dyn.balance)) / Math.log(lenient ? 1.9 : 1.6))); }
       }
-      if (cyc.some(c => c.acc)) {
+      if (mode !== 'all') { /* loudness compared only within pairs */ }
+      else if (cyc.some(c => c.acc)) {
         const a = hit.filter(n => n.acc).map(n => n.match.peak), b = hit.filter(n => !n.acc).map(n => n.match.peak);
         if (a.length >= 2 && b.length >= 3) { dyn.accent = med(a) / med(b); sub.push(clamp((dyn.accent - 1) / 0.5)); }
       } else {

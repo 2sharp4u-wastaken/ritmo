@@ -1,77 +1,96 @@
-// Rock beats: a separate game next to the coach's path. Twenty one-bar grooves in 8th notes:
-// cymbal on every 8th, snare on 2 and 4, and a bass-drum part that changes from beat to beat.
-// One microphone can't tell the drums apart, so a beat is graded as one stream of strokes
-// (every 8th, wherever any drum plays), and slots with snare or bass should sound louder.
+// Groove games next to the coach's path: one-bar patterns in 8th notes, shown as a drum grid.
+// The engine here runs any such game (rock beats below, hand-and-foot in limbs.js).
+// One microphone can't tell the drums apart, so a take is graded as one stream of strokes
+// (every 8th where any drum plays); what that stream should sound like is up to each game.
 import { audio } from './audio.js';
 import { Grader, TIPS } from './grader.js';
 import { speedUp, SPEEDUP_SCORE } from './coach.js';
 import * as store from './store.js';
-import { render, coachHTML, say, mood, $, $$, esc, sleep, confetti, keepAwake, starsHTML, stopSpeaking } from './ui.js';
+import { render, coachHTML, say, mood, $, $$, esc, confetti, keepAwake, starsHTML, stopSpeaking } from './ui.js';
 import { calibrationFlow, ensureMic, applyCalib, micErrorHTML } from './calib.js';
 
-// Bass-drum 8th-note slots per beat (0 = "1", 1 = "and", ... 7 = "4 and").
+const STEP = 4, BARS = 4, COUNT_IN = 4;
+const COUNTS = ['1', '+', '2', '+', '3', '+', '4', '+'];
+const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
+
+// ---------- rock beats ----------
+// Bass-drum 8th-note slots per beat (0 = "1", 1 = "and", ... 7 = "4 and"). Cymbal on every 8th, snare on 2 and 4.
 const BASS = [[0, 2, 4, 6], [0, 4], [0, 4, 5], [0, 1, 4], [0, 1, 4, 5], [0, 3, 4], [0, 4, 7], [0, 3, 4, 7], [0, 3, 4, 5], [0, 3, 4, 5, 7],
   [0, 1, 3, 4], [0, 1, 3, 4, 7], [0, 1, 3, 4, 5], [0, 1, 3, 4, 5, 7], [0, 3, 7], [0, 3, 5], [0, 5, 7], [0, 3, 5, 7], [0, 1, 5, 7], [0, 1, 3, 5, 7]];
 const SNARE = [2, 6];
-export const BEATS = BASS.map((bass, i) => ({ id: 'rock' + (i + 1), n: i + 1, title: `מקצב רוק ${i + 1}`, bass }));
+export const BEATS = BASS.map((bass, i) => ({ id: 'rock' + (i + 1), n: i + 1, title: `מקצב רוק ${i + 1}`, bass,
+  rows: [{ cls: 'hat', name: 'מצילה', on: ALL }, { cls: 'snare', name: 'סנר', on: SNARE }, { cls: 'kick', name: 'בס', on: bass }] }));
 export const BEAT_BY_ID = Object.fromEntries(BEATS.map(b => [b.id, b]));
 
-const START = 60, TARGET = 96, FLOOR = 48, STEP = 4, BARS = 4, COUNT_IN = 4;
-const COUNTS = ['1', '+', '2', '+', '3', '+', '4', '+'];
-const TIP = {
-  extra: 'שמעתי מכות כפולות. כשמכים ביחד במצילה ובסנר או בבס, שינחתו בדיוק באותו רגע.',
-  accent: 'הסנר והבס צריכים להישמע חזק יותר מהמצילה לבד. תן לסנר מכה חזקה ב-2 וב-4!',
+export const ROCK = {
+  key: 'beats', kind: 'beat', items: BEATS, title: '🎸 מקצבי רוק', word: 'מקצב', backLabel: 'כל המקצבים',
+  START: 60, TARGET: 96, FLOOR: 48, counts: COUNTS,
+  intro: 'יד ימין על המצילה בכל שמינית, יד שמאל על הסנר ב-2 וב-4, ורגל על הבס. אני שומע את הזמן של כל מכה, ומצפה שהסנר והבס יישמעו חזק יותר.',
+  menuLine: (rec, played) => rec ? (played ? `ממשיכים עם מקצב ${rec.n}?` : `בוא ננגן מקצבי רוק! מתחילים ממקצב ${rec.n}.`) : 'כל המקצבים עם כוכבים! נסה להגיע לשלושה כוכבים בכולם.',
+  hint: 'ספירה: 1 ו 2 ו 3 ו 4 ו. ✕ = מצילה, ● = סנר ובס.',
+  firstSay: 'קודם תקשיב איך המקצב נשמע, ואז תנגן איתי.',
+  praise3: 'וואו! מתופף רוק אמיתי!',
+  tips: {
+    extra: 'שמעתי מכות כפולות. כשמכים ביחד במצילה ובסנר או בבס, שינחתו בדיוק באותו רגע.',
+    accent: 'הסנר והבס צריכים להישמע חזק יותר מהמצילה לבד. תן לסנר מכה חזקה ב-2 וב-4!',
+  },
+  // every 8th is played; slots with snare or bass should sound louder
+  cyc: item => ALL.map(k => ({ col: k, hand: 'R', acc: SNARE.includes(k) || item.bass.includes(k) })),
 };
 
-export function beatState(p, id) {
-  p.beats = p.beats || {};
-  if (!p.beats[id]) p.beats[id] = { bpm: null, best: 0, stars: 0, plays: 0, lastTs: 0 };
-  return p.beats[id];
+export function gameState(G, p, id) {
+  p[G.key] = p[G.key] || {};
+  if (!p[G.key][id]) p[G.key][id] = { bpm: null, best: 0, stars: 0, plays: 0, lastTs: 0 };
+  return p[G.key][id];
 }
-const nextBeat = p => BEATS.find(b => beatState(p, b.id).stars < 2) || null;
+export const beatState = (p, id) => gameState(ROCK, p, id);
+export const gameStars = (G, p) => G.items.reduce((a, b) => a + gameState(G, p, b.id).stars, 0);
+const nextItem = (G, p) => G.items.find(b => gameState(G, p, b.id).stars < 2) || null;
 
-function gridHTML(beat, mini = false) {
-  const rows = [['hat', 'מצילה', k => true], ['snare', 'סנר', k => SNARE.includes(k)], ['kick', 'בס', k => beat.bass.includes(k)]];
-  const cells = (cls, f) => COUNTS.map((_, k) => `<i class="${cls} ${f(k) ? 'x' : ''}" data-col="${k}"></i>`).join('');
+function gridHTML(G, item, mini = false) {
+  const cells = (cls, on) => COUNTS.map((_, k) => `<i class="${cls} ${on.includes(k) ? 'x' : ''}" data-col="${k}"></i>`).join('');
   return `<div class="bgrid${mini ? ' mini' : ''}" dir="ltr">
-    ${mini ? '' : `<span></span>${COUNTS.map((c, k) => `<b data-col="${k}">${c}</b>`).join('')}`}
-    ${rows.map(([cls, name, f]) => `${mini ? '' : `<span>${name}</span>`}${cells(cls, f)}`).join('')}
+    ${mini ? '' : `<span></span>${G.counts.map((c, k) => `<b data-col="${k}">${c}</b>`).join('')}`}
+    ${item.rows.map(r => `${mini ? '' : `<span>${r.name}</span>`}${cells(r.cls, r.on)}`).join('')}
     ${mini ? '' : `<span></span>${COUNTS.map((_, k) => `<i class="res" data-res="${k}"></i>`).join('')}`}
   </div>`;
 }
 
 // ---------- menu ----------
-export function beatsMenu(p, onExit, log = { ts: Date.now(), rounds: 0, xp: 0, best: 0, seconds: 0 }) {
-  const rec = nextBeat(p), total = BEATS.reduce((a, b) => a + beatState(p, b.id).stars, 0);
-  const line = rec ? (beatState(p, rec.id).plays ? `ממשיכים עם מקצב ${rec.n}?` : `בוא ננגן מקצבי רוק! מתחילים ממקצב ${rec.n}.`) : 'כל המקצבים עם כוכבים! נסה להגיע לשלושה כוכבים בכולם.';
+export function gameMenu(G, p, onExit, log = { ts: Date.now(), rounds: 0, xp: 0, best: 0, seconds: 0 }) {
+  const rec = nextItem(G, p), total = gameStars(G, p);
+  const line = G.menuLine(rec, rec && gameState(G, p, rec.id).plays);
   render(`
-    <div class="row"><button class="iconbtn" id="back" aria-label="חזרה">→</button><h2 class="grow">🎸 מקצבי רוק</h2><span class="chip">⭐ ${total} / ${BEATS.length * 3}</span></div>
+    <div class="row"><button class="iconbtn" id="back" aria-label="חזרה">→</button><h2 class="grow">${G.title}</h2><span class="chip">⭐ ${total} / ${G.items.length * 3}</span></div>
     ${coachHTML(line)}
-    <p class="muted small">יד ימין על המצילה בכל שמינית, יד שמאל על הסנר ב-2 וב-4, ורגל על הבס. אני שומע את הזמן של כל מכה, ומצפה שהסנר והבס יישמעו חזק יותר.</p>
-    <div class="beatlist">${BEATS.map(b => { const st = beatState(p, b.id);
-      return `<button class="beatcard ${rec && rec.id === b.id ? 'now' : ''}" data-beat="${b.id}"><span class="num">${b.n}</span>${gridHTML(b, true)}
-        <span class="meta">${starsHTML(st.stars)}<small>${st.plays ? `🥁 ${st.bpm || START}` : 'חדש'}</small></span></button>`; }).join('')}</div>`);
+    <p class="muted small">${G.intro}</p>
+    ${G.introHTML || ''}
+    <div class="beatlist">${G.items.map(b => { const st = gameState(G, p, b.id);
+      return `<button class="beatcard ${rec && rec.id === b.id ? 'now' : ''}" data-beat="${b.id}"><span class="num">${b.n}</span>${b.short ? `<small class="bname">${esc(b.short)}</small>` : ''}${gridHTML(G, b, true)}
+        <span class="meta">${starsHTML(st.stars)}<small>${st.plays ? `🥁 ${st.bpm || G.START}` : 'חדש'}</small></span></button>`; }).join('')}</div>`);
   say(line);
-  $('#back').onclick = () => { finishLog(p, log); onExit(); };
-  $$('[data-beat]').forEach(b => b.onclick = () => beatScreen(p, BEAT_BY_ID[b.dataset.beat], onExit, log));
+  $('#back').onclick = () => { finishLog(G, p, log); onExit(); };
+  $$('[data-beat]').forEach(b => b.onclick = () => itemScreen(G, p, G.items.find(x => x.id === b.dataset.beat), onExit, log));
+}
+export const beatsMenu = (p, onExit, log) => gameMenu(ROCK, p, onExit, log);
+
+function finishLog(G, p, log) {
+  if (log.rounds) store.finishSession(p, { ts: log.ts, dur: Math.round(log.seconds), rounds: log.rounds, xp: log.xp, best: log.best, events: [], [G.key]: true });
 }
 
-function finishLog(p, log) {
-  if (log.rounds) store.finishSession(p, { ts: log.ts, dur: Math.round(log.seconds), rounds: log.rounds, xp: log.xp, best: log.best, events: [], beats: true });
-}
-
-// ---------- one beat ----------
-function beatScreen(p, beat, onExit, log, result = null, quiet = false) {
-  const st = beatState(p, beat.id);
-  let bpm = st.bpm || START;
+// ---------- one pattern ----------
+function itemScreen(G, p, item, onExit, log, result = null, quiet = false) {
+  const st = gameState(G, p, item.id);
+  let bpm = st.bpm || G.START;
   const r = result;
   render(`
-    <div class="row"><button class="iconbtn" id="back" aria-label="כל המקצבים">→</button><h2 class="grow">מקצב ${beat.n}</h2>${starsHTML(st.stars)}</div>
+    <div class="row"><button class="iconbtn" id="back" aria-label="${G.backLabel}">→</button><h2 class="grow">${G.word} ${item.n}</h2>${starsHTML(st.stars)}</div>
     ${coachHTML('')}
     <div class="stagecard">
-      <div class="hwinfo"><span>${esc(beat.title)}</span><span class="tnum">${st.best ? `הכי טוב: ${st.best}` : ''}</span></div>
-      <div class="bstage">${gridHTML(beat)}<div class="bcount" id="bcount"></div></div>
-      <p class="lookhint">ספירה: 1 ו 2 ו 3 ו 4 ו. ✕ = מצילה, ● = סנר ובס.</p>
+      <div class="hwinfo"><span>${esc(item.title)}</span><span class="tnum">${st.best ? `הכי טוב: ${st.best}` : ''}</span></div>
+      <div class="bstage">${gridHTML(G, item)}<div class="bcount" id="bcount"></div></div>
+      ${G.sayCount ? '<div class="saycount" id="saycount" aria-hidden="true"></div>' : ''}
+      <p class="lookhint">${item.how ? esc(item.how) + ' ' : ''}${G.hint}</p>
     </div>
     ${r ? resultHTML(r) : ''}
     <div class="col" id="ctl" style="align-items:center">
@@ -79,44 +98,50 @@ function beatScreen(p, beat, onExit, log, result = null, quiet = false) {
       <div class="row" style="justify-content:center"><button class="btn" id="listen">🔊 להקשיב</button><button class="btn primary huge" id="play">${r ? 'עוד פעם' : 'לנגן!'}</button></div>
     </div>`);
   if (r) requestAnimationFrame(() => { const f = $('#ringFg'); if (f) f.style.strokeDashoffset = 2 * Math.PI * 52 * (1 - r.m.score / 100); });
-  const setBpm = v => { bpm = Math.max(FLOOR, Math.min(TARGET + 24, v)); st.bpm = bpm; store.save(); $('#bpmLbl').textContent = `🥁 ${bpm}`; };
+  const setBpm = v => { bpm = Math.max(G.FLOOR, Math.min(G.TARGET + 24, v)); st.bpm = bpm; store.save(); $('#bpmLbl').textContent = `🥁 ${bpm}`; };
   $('#slower').onclick = () => setBpm(bpm - STEP);
   $('#faster').onclick = () => setBpm(bpm + STEP);
-  $('#back').onclick = () => { stopSpeaking(); beatsMenu(p, onExit, log); };
+  $('#back').onclick = () => { stopSpeaking(); gameMenu(G, p, onExit, log); };
   const busy = on => $$('#ctl button, #back').forEach(b => b.disabled = on);
   $('#listen').onclick = async () => {
     busy(true); await audio.init(); stopSpeaking();
-    await listenLoop(beat, bpm);
-    beatScreen(p, beat, onExit, log, null, true);
+    await listenLoop(G, item, bpm);
+    itemScreen(G, p, item, onExit, log, null, true);
   };
   $('#play').onclick = async () => {
     busy(true); await audio.init(); stopSpeaking();
     const hadCalib = !!store.calib(p);
-    if (!await prepareMic(p) || !hadCalib) return beatScreen(p, beat, onExit, log, null, true); // calibration replaced the screen
-    const m = await playBeat(p, beat, bpm, { bars: BARS });
-    if (!m) return beatScreen(p, beat, onExit, log, null, true);
-    beatScreen(p, beat, onExit, log, afterRound(p, beat, bpm, m, log));
+    if (!await prepareMic(p) || !hadCalib) return itemScreen(G, p, item, onExit, log, null, true); // calibration replaced the screen
+    const m = await playTake(G, p, item, bpm, { bars: BARS });
+    if (!m) return itemScreen(G, p, item, onExit, log, null, true);
+    itemScreen(G, p, item, onExit, log, afterRound(G, p, item, bpm, m, log));
   };
   if (r) say(r.line, { mood: r.m.stars >= 2 ? 'cheer' : null }).then(() => mood(null));
-  else if (!quiet && !st.plays) say('קודם תקשיב איך המקצב נשמע, ואז תנגן איתי.');
+  else if (!quiet && !st.plays) say(item.firstSay || G.firstSay);
 }
 
-// Plays the beat on the synth kit, bar after bar, until the child presses stop.
-function listenLoop(beat, bpm) {
+// Moves the playhead (and the big count, if the game shows one) to an 8th-note slot.
+function showSlot(G, slot) {
+  $$('.bgrid [data-col]').forEach(e => e.classList.toggle('on', +e.dataset.col === slot));
+  const sc = $('#saycount'); if (sc) sc.textContent = slot < 0 ? '' : G.counts[slot];
+}
+
+// Plays the pattern on the synth kit, bar after bar, until the child presses stop.
+function listenLoop(G, item, bpm) {
   return new Promise(resolve => {
     const iv = 30 / bpm, t0 = audio.now() + 0.25, outLat = (audio.ctx.outputLatency || audio.ctx.baseLatency) || 0;
     let next = 0, raf = 0, lastSlot = -1;
-    const schedule = () => { // keep about half a second of the beat scheduled ahead
+    const schedule = () => { // keep about half a second scheduled ahead
       if (audio.scheduled.length > 400) audio.scheduled = audio.scheduled.slice(-100); // older sounds have finished
       for (; t0 + next * iv < audio.now() + 0.5; next++) {
         const t = t0 + next * iv, s = next % 8;
         if (s % 2 === 0) audio.click(t, s === 0);
-        audio.drum(t, 'hat'); if (SNARE.includes(s)) audio.drum(t, 'snare'); if (beat.bass.includes(s)) audio.drum(t, 'kick');
+        item.rows.forEach(r => { if (r.on.includes(s)) audio.drum(t, r.cls); });
       }
     };
     const draw = () => {
       const slot = Math.floor((audio.now() - outLat - t0) / iv);
-      if (slot >= 0 && slot !== lastSlot) { $$('.bgrid [data-col]').forEach(e => e.classList.toggle('on', +e.dataset.col === slot % 8)); lastSlot = slot; }
+      if (slot >= 0 && slot !== lastSlot) { showSlot(G, slot % 8); lastSlot = slot; }
       raf = requestAnimationFrame(draw);
     };
     schedule(); draw();
@@ -144,29 +169,26 @@ async function prepareMic(p) {
   return true;
 }
 
-// Plays (demo) or grades one take. Resolves with the grader's metrics, {demo:true}, or null if stopped.
-function playBeat(p, beat, bpm, { demo = false, bars = BARS }) {
+// Grades one take. Resolves with the grader's metrics, or null if stopped.
+function playTake(G, p, item, bpm, { bars = BARS }) {
   return new Promise(resolve => {
     const c = store.calib(p) || { latency: 0.08, bleed: 0 }, beatLen = 60 / bpm, iv = beatLen / 2;
-    const t0 = audio.now() + 0.5 + COUNT_IN * beatLen, n = bars * 8;
-    const cyc = COUNTS.map((_, k) => ({ hand: 'R', acc: SNARE.includes(k) || beat.bass.includes(k) }));
-    const notes = Array.from({ length: n }, (_, k) => ({ k, t: t0 + k * iv, hand: 'R', acc: cyc[k % 8].acc, pos: k % 8, match: null }));
+    const t0 = audio.now() + 0.5 + COUNT_IN * beatLen;
+    const cyc = G.cyc(item), notes = [];
+    for (let b = 0; b < bars; b++) cyc.forEach((x, i) => notes.push({ k: notes.length, t: t0 + (b * 8 + x.col) * iv, hand: x.hand, acc: x.acc, pos: i, col: x.col, match: null }));
     const clicks = []; for (let b = -COUNT_IN; b < bars * 4; b++) clicks.push({ t: t0 + b * beatLen, strong: ((b % 4) + 4) % 4 === 0, countIn: b < 0, n: -b });
-    const round = { notes, clicks, iv, beat: beatLen, t0, end: t0 + n * iv, cycleLen: 8, cyc };
-    if (!demo) applyCalib(p);
-    audio.config({ refractory: Math.max(0.035, iv * 0.45), enabled: !demo });
-    // demo plays the kit; while grading only the metronome, unless headphones keep the kit out of the mic
+    const round = { notes, clicks, iv, beat: beatLen, t0, end: t0 + bars * 8 * iv, cycleLen: cyc.length, cyc, dynMode: item.dyn || G.dyn || 'all' };
+    applyCalib(p);
+    audio.config({ refractory: Math.max(0.035, iv * 0.45), enabled: true });
+    // only the metronome while grading, unless headphones keep the kit out of the mic
     clicks.forEach(k => audio.click(k.t, k.strong));
-    if (demo || p.settings.headphones) notes.forEach(nt => {
-      const s = nt.pos, v = demo ? 1 : 0.6;
-      audio.drum(nt.t, 'hat', v); if (SNARE.includes(s)) audio.drum(nt.t, 'snare', v); if (beat.bass.includes(s)) audio.drum(nt.t, 'kick', v);
-    });
-    if (window.__ritmo && window.__ritmo.onRound && !demo) window.__ritmo.onRound(round);
+    if (p.settings.headphones) for (let s = 0; s < bars * 8; s++) item.rows.forEach(r => { if (r.on.includes(s % 8)) audio.drum(t0 + s * iv, r.cls, 0.6); });
+    if (window.__ritmo && window.__ritmo.onRound) window.__ritmo.onRound(round);
     document.body.dataset.awake = '1'; keepAwake(true);
     const g = new Grader(round, { latency: c.latency, bleed: p.settings.headphones ? 0 : c.bleed, hitLevel: c.hitLevel || 0 });
-    const mark = (k, j) => { const el = document.querySelector(`[data-res="${k % 8}"]`); if (el) el.className = 'res ' + j; };
-    const offOn = demo ? () => {} : audio.onOnset(o => { const r = g.onset(o); if (r && !r.extra) mark(r.note.k, r.judgement); });
-    const missT = demo ? 0 : setInterval(() => g.missesUntil(audio.now()).forEach(nt => mark(nt.k, 'miss')), 80);
+    const mark = (col, j) => { const el = document.querySelector(`[data-res="${col}"]`); if (el) el.className = 'res ' + j; };
+    const offOn = audio.onOnset(o => { const r = g.onset(o); if (r && !r.extra) mark(r.note.col, r.judgement); });
+    const missT = setInterval(() => g.missesUntil(audio.now()).forEach(nt => mark(nt.col, 'miss')), 80);
     const outLat = (audio.ctx.outputLatency || audio.ctx.baseLatency) || 0;
     let raf = 0, lastSlot = -1;
     const draw = () => {
@@ -175,9 +197,9 @@ function playBeat(p, beat, bpm, { demo = false, bars = BARS }) {
       else {
         if (cnt) cnt.textContent = '';
         const slot = Math.floor((now - t0) / iv);
-        if (slot !== lastSlot && slot < n) {
+        if (slot !== lastSlot && slot < bars * 8) {
           if (slot % 8 === 0) $$('.res').forEach(e => e.className = 'res');
-          $$('.bgrid [data-col]').forEach(e => e.classList.toggle('on', +e.dataset.col === slot % 8));
+          showSlot(G, slot % 8);
           lastSlot = slot;
         }
       }
@@ -196,28 +218,31 @@ function playBeat(p, beat, bpm, { demo = false, bars = BARS }) {
     const endT = setTimeout(() => {
       const secs = round.end - (t0 - COUNT_IN * beatLen);
       store.addPracticeTime(p, secs); store.save();
-      done(demo ? { demo: true, secs } : Object.assign(g.finalize({ surface: p.settings.surface }), { secs }));
+      const m = Object.assign(g.finalize({ surface: p.settings.surface }), { secs });
+      if (G.analyze) G.analyze(round, m);
+      done(m);
     }, (round.end - audio.now() + 0.6) * 1000);
   });
 }
 
-function afterRound(p, beat, bpm, m, log) {
-  const st = beatState(p, beat.id), before = st.stars;
+function afterRound(G, p, item, bpm, m, log) {
+  const st = gameState(G, p, item.id), before = st.stars;
   st.plays++; st.lastTs = Date.now(); st.best = Math.max(st.best, m.score);
-  if (bpm >= START) st.stars = Math.max(st.stars, m.stars);
+  if (bpm >= G.START) st.stars = Math.max(st.stars, m.stars);
   let decision = null;
-  if (m.score >= SPEEDUP_SCORE && bpm < TARGET) { st.bpm = bpm + speedUp(bpm, TARGET, m.score); decision = 'faster'; }
-  else if (m.score < 55 && bpm > FLOOR) { st.bpm = bpm - STEP; decision = 'slower'; }
+  if (m.score >= SPEEDUP_SCORE && bpm < G.TARGET) { st.bpm = bpm + speedUp(bpm, G.TARGET, m.score); decision = 'faster'; }
+  else if (m.score < 55 && bpm > G.FLOOR) { st.bpm = bpm - STEP; decision = 'slower'; }
   else st.bpm = bpm;
   const xp = Math.round(m.score / 10) + m.stars * 2; p.xp += xp;
   log.rounds++; log.xp += xp; log.best = Math.max(log.best, m.score); log.seconds += m.secs;
-  store.addRound(p, { ts: Date.now(), skill: beat.id, bpm, score: m.score, weak: m.weak, kind: 'beat', cnt: m.cnt, meanOff: m.meanOff, sd: m.sd, dyn: m.dyn });
+  store.addRound(p, { ts: Date.now(), skill: item.id, bpm, score: m.score, weak: m.weak, kind: G.kind, cnt: m.cnt, meanOff: m.meanOff, sd: m.sd, dyn: m.dyn });
   store.save();
   if (m.stars >= 2) { audio.sfx('win'); if (m.stars === 3) confetti(70); } else if (m.stars === 0) audio.sfx('oops'); else audio.sfx('soft');
-  const praise = m.stars === 3 ? 'וואו! מתופף רוק אמיתי!' : m.stars === 2 ? 'יפה מאוד!' : m.stars === 1 ? 'לא רע, יש התקדמות!' : 'זה בסדר, ככה לומדים.';
-  const w = m.weak[0], tip = w ? TIP[w] || TIPS[w].say : '';
-  const next = st.stars >= 2 && before < 2 && BEATS[beat.n] ? ` הבא בתור: מקצב ${beat.n + 1}.` : '';
-  return { m, xp, decision, nextBpm: st.bpm, line: `${praise} ${tip}${next}`.trim() };
+  const praise = m.stars === 3 ? G.praise3 : m.stars === 2 ? 'יפה מאוד!' : m.stars === 1 ? 'לא רע, יש התקדמות!' : 'זה בסדר, ככה לומדים.';
+  const w = m.weak[0], tip = w ? G.tips[w] || (TIPS[w] && TIPS[w].say) || '' : '';
+  const nx = G.items[item.n];
+  const next = st.stars >= 2 && before < 2 && nx ? ` הבא בתור: ${G.word} ${nx.n}.` : '';
+  return { m, xp, decision, nextBpm: st.bpm, line: [praise, tip, next.trim()].filter(Boolean).join(' ') };
 }
 
 function resultHTML({ m, xp, decision, nextBpm }) {

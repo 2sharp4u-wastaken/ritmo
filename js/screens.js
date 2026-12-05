@@ -8,6 +8,7 @@ import { render, coachHTML, say, mood, $, $$, esc, toast, confirmBox, setVoice, 
 import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
 import { BEATS, BEAT_BY_ID, beatState, beatsMenu } from './beats.js';
+import { LIMBS, LIMB_BY_ID, limbState, limbsMenu, limbStars } from './limbs.js';
 import { APP_VERSION, newerVersion, showUpdateBar } from './version.js';
 
 const AVATARS = ['🦊', '🐯', '🐼', '🦁', '🐸', '🐙', '🦖', '🐧'];
@@ -127,6 +128,7 @@ export function home() {
       <div class="row" style="justify-content:center"><button class="btn primary huge" id="start">${today ? 'עוד אימון' : 'התחל אימון'} ▶</button></div>
     </div>
     <div class="card row"><span style="font-size:40px">🎸</span><div class="grow"><h3>מקצבי רוק</h3><span class="muted small">${BEATS.length} מקצבים עם מצילה, סנר ובס · ⭐ ${BEATS.reduce((a, b) => a + beatState(p, b.id).stars, 0)}</span></div><button class="btn" id="beats">לנגן ▶</button></div>
+    <div class="card row"><span style="font-size:40px">🦶</span><div class="grow"><h3>יד ורגל</h3><span class="muted small">${LIMBS.length} תרגילים לתיאום בין יד לרגל · ⭐ ${limbStars(p)}</span></div><button class="btn" id="limbs">לנגן ▶</button></div>
     <div class="journey">
       <h2>המסלול שלי</h2>
       ${UNITS.map(u => {
@@ -143,6 +145,7 @@ export function home() {
   say(line);
   $('#start').onclick = async () => { await audio.init(); runSession(p, home); };
   $('#beats').onclick = async () => { await audio.init(); beatsMenu(p, home); };
+  $('#limbs').onclick = async () => { await audio.init(); limbsMenu(p, home); };
   $('#parents').onclick = () => parentGate();
   $('#homeUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#who').onclick = () => { store.setActive(null); picker(); };
@@ -174,6 +177,7 @@ function parentGate() {
 const WEAK_TXT = {
   miss: 'מדלג על מכות', extra: 'מכות מיותרות (המקל קופץ)', rush: 'נוטה למהר לפני הטיק', drag: 'נוטה לאחר אחרי הטיק', unsteady: 'קצב לא יציב',
   double: 'המכה השנייה בדאבל חלשה', leftWeak: 'יד שמאל חלשה מימין', rightWeak: 'יד ימין חלשה משמאל', accent: 'אקצנט לא בולט', uneven: 'עוצמה לא אחידה',
+  footLate: 'הרגל מאחרת אחרי היד', footEarly: 'הרגל ממהרת לפני היד',
 };
 
 // The drummer whose data the parents' area shows; switching here doesn't change who is drumming.
@@ -232,6 +236,9 @@ function skills(p, el) {
     <div class="card scroll"><h3 style="margin-bottom:8px">🎸 מקצבי רוק</h3><table class="tbl"><thead><tr><th>מקצב</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
       ${BEATS.map(b => { const bs = beatState(p, b.id); return `<tr><td>${b.n}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
+    <div class="card scroll"><h3 style="margin-bottom:8px">🦶 יד ורגל</h3><table class="tbl"><thead><tr><th>תרגיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
+      ${LIMBS.map(b => { const bs = limbState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
+    </tbody></table></div>
     <div class="card col"><h3>שינוי שלב ידני</h3><p class="muted small">המאמן מתקדם לבד לפי מבחנים. השתמשו בזה רק אם המורה כבר לימד שלב, או אם הילד צריך לחזור אחורה.</p>
       <div class="row"><button class="btn" id="prev">שלב אחורה</button><button class="btn" id="skip">דלג לשלב הבא</button>${store.allDone(p) ? '' : `<button class="btn" id="testNow">${store.skillState(p, store.currentSkill(p).id).testNext ? '✓ מבחן באימון הבא (ביטול)' : '🏅 דילוג למבחן'}</button>`}</div>
       <p class="muted small">"דילוג למבחן": באימון הבא הילד ניגש ישר למבחן של השלב הנוכחי במהירות היעד, בלי סיבובי תרגול. מי שלא עובר ממשיך לתרגל כרגיל.</p></div>`;
@@ -253,10 +260,10 @@ function skills(p, el) {
 function history(p, el) {
   const ss = [...p.sessions].reverse().slice(0, 40);
   el.innerHTML = `<div class="card scroll"><table class="tbl"><thead><tr><th>תאריך</th><th>דקות</th><th>סיבובים</th><th>הכי טוב</th><th>נקודות</th><th>אירועים</th></tr></thead><tbody>
-    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
+    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">סיבובים אחרונים</h3><table class="tbl"><thead><tr><th>שלב</th><th>סוג</th><th>מהירות</th><th>ציון</th><th>סטייה ממוצעת</th><th>הערות</th></tr></thead><tbody>
-    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', beat: 'מקצב' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
+    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', beat: 'מקצב', limb: 'יד ורגל' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
