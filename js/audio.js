@@ -49,7 +49,7 @@ class Engine {
       const url = window.__WORKLET_SRC
         ? URL.createObjectURL(new Blob([window.__WORKLET_SRC], { type: 'application/javascript' }))
         : new URL('../onset-worklet.js', import.meta.url);
-      await this.ctx.audioWorklet.addModule(url);
+      if (!this.workletLoaded) { await this.ctx.audioWorklet.addModule(url); this.workletLoaded = true; }
       this.node = new AudioWorkletNode(this.ctx, 'onset-detector', { numberOfInputs: 1, numberOfOutputs: 0 });
       this.node.port.onmessage = e => dispatch(e.data);
       mic.connect(this.node);
@@ -68,6 +68,14 @@ class Engine {
     }
     this.micOk = true;
     return { ok: true };
+  }
+  // Turns the microphone fully off (the browser's recording indicator goes away); startMic() turns it on again.
+  stopMic() {
+    try { if (this.stream) this.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (this.micSrc) this.micSrc.disconnect(); } catch (e) {}
+    try { if (this.node) { this.node.disconnect(); this.node.port.onmessage = null; } } catch (e) {}
+    try { if (this.sp) { this.sp.onaudioprocess = null; this.sp.disconnect(); } } catch (e) {}
+    this.stream = this.micSrc = this.node = this.sp = this.core = null; this.micOk = false;
   }
   config(c) { if (this.node) this.node.port.postMessage({ type: 'config', ...c }); else if (this.core) this.core.config(c); }
   onOnset(fn) { this.onsetHandlers.add(fn); return () => this.onsetHandlers.delete(fn); }

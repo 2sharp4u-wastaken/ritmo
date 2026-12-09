@@ -1,5 +1,5 @@
 // App version: the one number to bump on every release. build.mjs copies it into version.json and sw.js.
-export const APP_VERSION = 21;
+export const APP_VERSION = 22;
 
 let lastCheck = 0;
 // Asks the site which version is live. Resolves with the newer version number, or 0 when up to date

@@ -126,10 +126,22 @@ async function startEar(onFrame) {
   if (!r.ok) return r;
   if (window.__ritmo) window.__ritmo.pitch = tracker;
   const ear = new Ear(tracker);
-  live = { tracker, raf: 0 };
+  live = { tracker, raf: 0, paused: false };
   const L = live;
-  const loop = () => { if (live !== L) return; onFrame(ear); L.raf = requestAnimationFrame(loop); };
+  const loop = () => { if (live !== L) return; if (!L.paused) onFrame(ear); L.raf = requestAnimationFrame(loop); };
   loop();
+  // the mic button turns the microphone fully off and on again
+  const btn = $('#micBtn');
+  const show = () => { if (!btn) return; btn.textContent = L.paused ? '🎙️ להקשיב שוב' : '⏸ הפסק הקשבה'; btn.classList.toggle('off', L.paused);
+    $('.rmeter')?.classList.toggle('off', L.paused);
+    if (L.paused) { $('#heard').innerHTML = '🔇'; $('#heard').style.background = ''; $('#needle').style.opacity = 0; $('#hint').textContent = 'המיקרופון כבוי'; } };
+  if (btn) btn.onclick = async () => {
+    if (live !== L) return;
+    if (!L.paused) { L.paused = true; tracker.stop(); audio.stopMic(); }
+    else { btn.disabled = true; const r2 = await tracker.start(); btn.disabled = false; if (!r2.ok) { $('#hint').textContent = 'לא הצלחתי לפתוח את המיקרופון'; return; } ear.reset(); L.paused = false; showHeard(null, null, 0); }
+    show();
+  };
+  show();
   document.body.dataset.awake = '1'; keepAwake(true);
   return { ok: true, ear };
 }
@@ -216,7 +228,7 @@ function micFail(ctx, r) {
 // The live "what I hear" strip: the note heard and a needle for how high or low it is.
 const meterHTML = () => `<div class="rmeter"><span class="heard" id="heard">🎧</span>
   <div class="gauge"><i class="zone"></i><i class="needle" id="needle"></i><span class="lo">נמוך</span><span class="hi">גבוה</span></div>
-  <span class="hint" id="hint">נגן כשאתה מוכן</span></div>`;
+  <span class="hint" id="hint">נגן כשאתה מוכן</span><button class="btn micbtn" id="micBtn">⏸ הפסק הקשבה</button></div>`;
 function showHeard(h, target, f) {
   const el = $('#heard'), nd = $('#needle'), hint = $('#hint'); if (!el) return;
   if (!f) { el.innerHTML = '🎧'; el.style.background = ''; nd.style.opacity = 0; hint.textContent = 'נגן כשאתה מוכן'; return; }
