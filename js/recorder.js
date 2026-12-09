@@ -289,7 +289,7 @@ async function echoLevel(ctx) {
   const { p, lv } = ctx, PHRASES = 4;
   const phrase = len => { const out = []; while (out.length < len) { const n = lv.pool[Math.floor(Math.random() * lv.pool.length)]; if (!out.length || n !== out[out.length - 1].n) out.push({ n, d: 1 }); } return out; };
   const phrases = Array.from({ length: PHRASES }, (_, k) => phrase(k < 2 ? 3 : 4));
-  let k = 0, i = 0, slips = 0, listening = false, ear = null, demo = null, done = false;
+  let k = 0, i = 0, slips = 0, miss = 0, listening = false, ear = null, demo = null, done = false;
   const total = phrases.reduce((a, x) => a + x.length, 0);
   render(`${header(p, lv)}
     ${coachHTML('הקשב למנגינה, ואז נגן אותה בחזרה.')}
@@ -297,7 +297,8 @@ async function echoLevel(ctx) {
     <div class="card col rstage"><div id="trackWrap"></div>
       <div class="rfing" id="fing"></div></div>
     ${meterHTML()}
-    <div class="row" style="justify-content:center"><button class="btn" id="replay">🔁 שוב</button></div>`);
+    <div class="row" style="justify-content:center"><button class="btn" id="replay">🔁 שוב</button><button class="btn" id="restart">⏮ מההתחלה</button></div>`);
+  $('#restart').onclick = () => { done = true; demo && demo.cancel(); stopLive(); levelScreen(p, lv, ctx.onExit, ctx.log); };
   $('#back').onclick = () => { demo && demo.cancel(); stopLive(); recorderMenu(p, ctx.onExit, ctx.log); };
   const showFing = () => { const cur = phrases[k][i]; $('#fing').innerHTML = cur ? `${fingeringSVG(cur.n, 'small')}` : ''; };
   const playPhrase = async () => {
@@ -320,7 +321,7 @@ async function echoLevel(ctx) {
     showHeard(fr.heard, target, fr.f);
     if (!listening || !fr.event || fr.event === '?') return;
     if (fr.event === target) {
-      i++; audio.sfx('pop');
+      i++; miss = 0; audio.sfx('pop');
       if (i >= phrases[k].length) {
         markCur(i); listening = false; k++;
         if (k >= PHRASES) {
@@ -330,7 +331,11 @@ async function echoLevel(ctx) {
         say('יופי! עוד אחת.', { mood: 'cheer' });
         setTimeout(() => { mood(null); playPhrase(); }, 900);
       } else { markCur(i); showFing(); }
-    } else { slips++; shake(i); if (fr.event.endsWith('^')) say('נשוף חלש יותר 🌬️'); }
+    } else {
+      slips++; miss++; shake(i);
+      if (fr.event.endsWith('^')) say('נשוף חלש יותר 🌬️');
+      else if (miss >= 2 && i > 0) { miss = 0; i = 0; markCur(0); showFing(); e.mute(0.4); say('בוא ננסה את המנגינה מההתחלה 🔁'); }
+    }
   });
   if (!r.ok) return micFail(ctx, r);
   playPhrase();
@@ -339,19 +344,24 @@ async function echoLevel(ctx) {
 // ---------- song level: play a whole tune note by note ----------
 async function songLevel(ctx) {
   const { p, lv } = ctx, list = parse(SONGS[lv.song]);
-  let i = 0, slips = 0, ear = null, demo = null, done = false, playing = false;
-  const t0 = performance.now();
+  let i = 0, slips = 0, miss = 0, ear = null, demo = null, done = false, playing = false;
+  let t0 = performance.now();
   render(`${header(p, lv)}
     ${coachHTML('כל תו מחכה לך. נגן אותו, ואז ממשיכים לבא.')}
     <div class="card col rstage">${trackHTML(list)}
       <div class="rfing" id="fing"></div></div>
     ${meterHTML()}
-    <div class="row" style="justify-content:center"><button class="btn" id="demo">🔊 שמע את השיר</button><button class="btn" id="hideF">🙈 בלי אצבועים</button></div>`);
+    <div class="row" style="justify-content:center"><button class="btn" id="demo">🔊 שמע את השיר</button><button class="btn" id="hideF">🙈 בלי אצבועים</button><button class="btn" id="restart">⏮ מההתחלה</button></div>`);
   say(`${lv.title}! כל תו מחכה לך. אפשר קודם לשמוע את השיר.`);
   let showF = true;
   const showFing = () => { $('#fing').innerHTML = showF && list[i] ? fingeringSVG(list[i].n, 'small') : ''; };
   markCur(0); showFing();
   $('#back').onclick = () => { demo && demo.cancel(); stopLive(); recorderMenu(p, ctx.onExit, ctx.log); };
+  $('#restart').onclick = () => {
+    if (playing) $('#demo').click();
+    i = 0; slips = 0; miss = 0; t0 = performance.now(); markCur(0); showFing(); if (ear) ear.mute(0.3);
+    say('מתחילים מההתחלה! 🎶');
+  };
   $('#hideF').onclick = () => { showF = !showF; $('#hideF').textContent = showF ? '🙈 בלי אצבועים' : '👀 עם אצבועים'; showFing(); };
   $('#demo').onclick = async () => {
     if (playing) { demo && demo.cancel(); demo = null; playing = false; $('#demo').textContent = '🔊 שמע את השיר'; markCur(i); if (ear) ear.mute(0.3); return; }
@@ -368,14 +378,23 @@ async function songLevel(ctx) {
     showHeard(fr.heard, target, fr.f);
     if (playing || !fr.event || fr.event === '?') return;
     if (fr.event === target) {
-      i++;
+      i++; miss = 0;
       if (i >= list.length) {
         done = true; markCur(i);
         const rate = slips / list.length, stars = rate <= 0.05 ? 3 : rate <= 0.2 ? 2 : 1, secs = (performance.now() - t0) / 1000;
         return setTimeout(() => ctx.finish(stars, Math.round(100 * list.length / (list.length + slips)), `${list.length} תווים, ${slips} טעויות, ${Math.round(secs)} שניות`), 500);
       }
       markCur(i); showFing();
-    } else { slips++; shake(i); }
+    } else {
+      // two wrong notes in a row: go back two notes and play into this one again
+      slips++; miss++; shake(i);
+      if (fr.event.endsWith('^')) say('נשוף חלש יותר 🌬️');
+      else if (miss >= 2 && i > 0) {
+        miss = 0; i = Math.max(0, i - 2); e.mute(0.4);
+        setTimeout(() => { markCur(i); showFing(); $('#track')?.classList.add('rewind'); setTimeout(() => $('#track')?.classList.remove('rewind'), 500); }, 350);
+        say('בוא ננגן שוב מקצת לפני 🔁');
+      }
+    }
   });
   if (!r.ok) micFail(ctx, r);
 }
