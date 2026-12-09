@@ -43,6 +43,7 @@ class Engine {
       else if (m.type === 'meter') this.meterHandlers.forEach(h => h(m));
     };
     const mic = this.ctx.createMediaStreamSource(this.stream);
+    this.micSrc = mic; // the pitch tracker (recorder game) listens here too
     // 1) audio-thread detector (precise, normal case)
     try {
       const url = window.__WORKLET_SRC
@@ -110,6 +111,17 @@ class Engine {
     g.gain.setValueAtTime((kind === 'hat' ? 0.3 : 0.7) * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.02); this.scheduled.push(s);
     if (kind === 'snare') this._tone(t, 190, 0.35 * vol, 0.1, 'triangle', 0.001);
+  }
+  // A soft recorder-like tone for the recorder game's demos (sounding pitch).
+  flute(t, freq, dur, vol = 0.35) {
+    const c = this.ctx, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), g2 = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+    o.type = 'sine'; o.frequency.value = freq; o2.type = 'sine'; o2.frequency.value = freq * 2; g2.gain.value = 0.12;
+    lfo.frequency.value = 5; lg.gain.value = freq * 0.004; lfo.connect(lg); lg.connect(o.frequency);
+    const end = t + Math.max(0.12, dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
+    g.gain.setValueAtTime(vol, end - 0.06); g.gain.exponentialRampToValueAtTime(0.0001, end);
+    o.connect(g); o2.connect(g2).connect(g); g.connect(this.master);
+    [o, o2, lfo].forEach(n => { n.start(t); n.stop(end + 0.02); this.scheduled.push(n); });
   }
   sfx(name) {
     if (!this.ctx) return; const t = this.ctx.currentTime + 0.02;

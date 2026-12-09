@@ -9,6 +9,7 @@ import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
 import { BEATS, BEAT_BY_ID, beatState, beatsMenu } from './beats.js';
 import { LIMBS, LIMB_BY_ID, limbState, limbsMenu, limbStars } from './limbs.js';
+import { LEVELS, LEVEL_BY_ID, levelState, recorderMenu, recorderStars } from './recorder.js';
 import { APP_VERSION, newerVersion, showUpdateBar } from './version.js';
 
 const AVATARS = ['🦊', '🐯', '🐼', '🦁', '🐸', '🐙', '🦖', '🐧'];
@@ -111,9 +112,19 @@ export function home() {
   const est = Math.max(3, Math.round(p.settings.sessionMin));
   const st = cur ? store.skillState(p, cur.id) : null;
   const line = !cur ? `אתה חגורה שחורה, ${p.name}! עכשיו שומרים על הכושר.` :
-    today ? `כבר התאמנת היום, ${p.name}. רוצה עוד אימון?` :
+    today ? `כבר התאמנת היום, ${p.name}. רוצה עוד?` :
     st.rounds === 0 ? `היי ${p.name}! היום מתחילים משהו חדש: ${cur.title}.` :
     `היי ${p.name}! ממשיכים עם ${cur.title}. אתה ב-${st.bpm || startOf(p, cur)} מתוך ${targetOf(p, cur)}.`;
+  // daily goal: minutes played today (any game) out of the session length the parents chose
+  const goal = p.settings.sessionMin * 60, done = (p.days || {})[store.dayKey()] || 0, frac = Math.min(1, done / goal);
+  const C = 2 * Math.PI * 34;
+  const week = Array.from({ length: 7 }, (_, k) => { const d = new Date(); d.setDate(d.getDate() - 6 + k); const key = store.dayKey(d);
+    return { on: ((p.days || {})[key] || 0) >= 60, today: k === 6, name: 'אבגדהוש'[d.getDay()] }; });
+  const games = [
+    ['beats', '🎸', 'מקצבי רוק', `${BEATS.length} מקצבים`, BEATS.reduce((a, b) => a + beatState(p, b.id).stars, 0), BEATS.length * 3, 'g-rock'],
+    ['limbs', '🦶', 'יד ורגל', `${LIMBS.length} תרגילים`, limbStars(p), LIMBS.length * 3, 'g-limbs'],
+    ['recorder', '🎵', 'חלילית', `${LEVELS.length} שלבים`, recorderStars(p), LEVELS.length * 3, 'g-rec'],
+  ];
   render(`
     <div class="topbar">
       <button class="avatar" id="who" aria-label="החלפת מתופף">${p.avatar}</button>
@@ -122,15 +133,23 @@ export function home() {
       <span class="chip" title="ימים ברצף">🔥 ${store.streakAlive(p)}</span>
     </div>
     ${coachHTML(line, true)}
-    <div class="card col">
-      <div class="row"><h2 class="grow">${today ? 'עוד אימון?' : 'האימון של היום'}</h2><span class="muted small">כ-${est} דקות</span></div>
+    <div class="card today">
+      <svg class="goal" viewBox="0 0 84 84" aria-label="יעד יומי"><circle cx="42" cy="42" r="34" class="bg"/><circle cx="42" cy="42" r="34" class="fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}" transform="rotate(-90 42 42)"/>
+        <text x="42" y="40" text-anchor="middle" class="n">${Math.floor(done / 60)}</text><text x="42" y="56" text-anchor="middle" class="u">מתוך ${p.settings.sessionMin}</text></svg>
+      <div class="grow col" style="gap:6px"><b>${frac >= 1 ? 'היעד היומי הושלם! 🎉' : 'היעד של היום: ' + p.settings.sessionMin + ' דקות נגינה'}</b>
+        <div class="week">${week.map(d => `<span class="${d.on ? 'on' : ''} ${d.today ? 'td' : ''}"><i>${d.on ? '🔥' : ''}</i>${d.name}</span>`).join('')}</div></div>
+    </div>
+    <div class="card col hero">
+      <div class="row"><span class="heroic">🥁</span><div class="grow"><h2>${today ? 'עוד אימון תיפוף?' : 'אימון התיפוף של היום'}</h2><span class="small">כ-${est} דקות · המאמן בוחר מה לתרגל</span></div></div>
       <div class="plan">${items.map((s, k) => `${k ? '<span class="dash"></span>' : ''}<div class="st"><span class="ic">${STEP_ICON[s.type]}</span>${STEP_NAME[s.type]}</div>`).join('')}</div>
       <div class="row" style="justify-content:center"><button class="btn primary huge" id="start">${today ? 'עוד אימון' : 'התחל אימון'} ▶</button></div>
     </div>
-    <div class="card row"><span style="font-size:40px">🎸</span><div class="grow"><h3>מקצבי רוק</h3><span class="muted small">${BEATS.length} מקצבים עם מצילה, סנר ובס · ⭐ ${BEATS.reduce((a, b) => a + beatState(p, b.id).stars, 0)}</span></div><button class="btn" id="beats">לנגן ▶</button></div>
-    <div class="card row"><span style="font-size:40px">🦶</span><div class="grow"><h3>יד ורגל</h3><span class="muted small">${LIMBS.length} תרגילים לתיאום בין יד לרגל · ⭐ ${limbStars(p)}</span></div><button class="btn" id="limbs">לנגן ▶</button></div>
-    <div class="journey">
-      <h2>המסלול שלי</h2>
+    <h2>משחקים</h2>
+    <div class="games">${games.map(([id, em, t, sub, s, max, cls]) => `<button class="gcard ${cls}" id="${id}">
+      <span class="gem">${em}</span><b>${t}</b><small>${sub}</small>
+      <span class="gbar"><i style="width:${Math.round(100 * s / max)}%"></i></span><small class="tnum">⭐ ${s} / ${max}</small></button>`).join('')}</div>
+    <details class="journey"${today ? '' : ' open'}>
+      <summary><h2>המסלול שלי בתיפוף</h2></summary>
       ${UNITS.map(u => {
         const list = SKILLS.filter(s => s.unit === u.id), b = BELTS[u.belt];
         return `<div class="unit"><h3><span class="belt" style="background:${b.color};color:${b.ink};padding:2px 10px"><i style="background:${b.color};width:18px;height:8px"></i></span>${esc(u.title)}</h3>
@@ -139,13 +158,14 @@ export function home() {
             return `<div class="node ${state}"><span class="dot">${ss.mastered ? '✓' : state === 'now' ? '▶' : '🔒'}</span><div class="grow"><div class="t">${esc(s.title)}</div><div class="s">${stickHTML(s.pattern)}</div></div></div>`;
           }).join('')}</div></div>`;
       }).join('')}
-    </div>
+    </details>
     <div class="row" style="justify-content:center"><button class="btn quiet" id="parents">👪 אזור הורים</button></div>
     <p class="center muted small tnum">גרסה ${APP_VERSION} · <button class="btn quiet" id="homeUpd" style="min-height:0;padding:0;font-size:inherit">בדיקת עדכון</button></p>`);
   say(line);
   $('#start').onclick = async () => { await audio.init(); runSession(p, home); };
   $('#beats').onclick = async () => { await audio.init(); beatsMenu(p, home); };
   $('#limbs').onclick = async () => { await audio.init(); limbsMenu(p, home); };
+  $('#recorder').onclick = async () => { await audio.init(); recorderMenu(p, home); };
   $('#parents').onclick = () => parentGate();
   $('#homeUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#who').onclick = () => { store.setActive(null); picker(); };
@@ -239,6 +259,9 @@ function skills(p, el) {
     <div class="card scroll"><h3 style="margin-bottom:8px">🦶 יד ורגל</h3><table class="tbl"><thead><tr><th>תרגיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
       ${LIMBS.map(b => { const bs = limbState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
+    <div class="card scroll"><h3 style="margin-bottom:8px">🎵 חלילית</h3><table class="tbl"><thead><tr><th>שלב</th><th>כוכבים</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
+      ${LEVELS.map(l => { const ls = levelState(p, l.id); return `<tr><td>${l.n}. ${esc(l.title)}</td><td>${ls.plays ? '★'.repeat(ls.stars) || '—' : '—'}</td><td class="tnum">${ls.plays ? ls.best : '—'}</td><td class="tnum">${ls.plays}</td></tr>`; }).join('')}
+    </tbody></table></div>
     <div class="card col"><h3>שינוי שלב ידני</h3><p class="muted small">המאמן מתקדם לבד לפי מבחנים. השתמשו בזה רק אם המורה כבר לימד שלב, או אם הילד צריך לחזור אחורה.</p>
       <div class="row"><button class="btn" id="prev">שלב אחורה</button><button class="btn" id="skip">דלג לשלב הבא</button>${store.allDone(p) ? '' : `<button class="btn" id="testNow">${store.skillState(p, store.currentSkill(p).id).testNext ? '✓ מבחן באימון הבא (ביטול)' : '🏅 דילוג למבחן'}</button>`}</div>
       <p class="muted small">"דילוג למבחן": באימון הבא הילד ניגש ישר למבחן של השלב הנוכחי במהירות היעד, בלי סיבובי תרגול. מי שלא עובר ממשיך לתרגל כרגיל.</p></div>`;
@@ -260,10 +283,10 @@ function skills(p, el) {
 function history(p, el) {
   const ss = [...p.sessions].reverse().slice(0, 40);
   el.innerHTML = `<div class="card scroll"><table class="tbl"><thead><tr><th>תאריך</th><th>דקות</th><th>סיבובים</th><th>הכי טוב</th><th>נקודות</th><th>אירועים</th></tr></thead><tbody>
-    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
+    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.recorder ? '🎵 חלילית' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">סיבובים אחרונים</h3><table class="tbl"><thead><tr><th>שלב</th><th>סוג</th><th>מהירות</th><th>ציון</th><th>סטייה ממוצעת</th><th>הערות</th></tr></thead><tbody>
-    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', beat: 'מקצב', limb: 'יד ורגל' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
+    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', beat: 'מקצב', limb: 'יד ורגל', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
