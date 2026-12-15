@@ -10,7 +10,7 @@ export const PROFILES = {
 class Engine {
   constructor() {
     this.ctx = null; this.node = null; this.stream = null; this.micOk = false;
-    this.onsetHandlers = new Set(); this.meterHandlers = new Set();
+    this.onsetHandlers = new Set(); this.meterHandlers = new Set(); this.midiHandlers = new Set(); this.input = 'mic';
     this.scheduled = []; this.master = null; this.volume = 0.9;
     this.profile = PROFILES.pad;
   }
@@ -39,6 +39,7 @@ class Engine {
       return { ok: false, reason: e && e.name === 'NotAllowedError' ? 'denied' : 'nodevice' };
     }
     const dispatch = (m) => {
+      if (this.input === 'midi') return; // an electronic kit is connected: its pads are the input, not the room
       if (m.type === 'onset') this.onsetHandlers.forEach(h => h(m));
       else if (m.type === 'meter') this.meterHandlers.forEach(h => h(m));
     };
@@ -77,7 +78,41 @@ class Engine {
     try { if (this.sp) { this.sp.onaudioprocess = null; this.sp.disconnect(); } } catch (e) {}
     this.stream = this.micSrc = this.node = this.sp = this.core = null; this.micOk = false;
   }
-  config(c) { if (this.node) this.node.port.postMessage({ type: 'config', ...c }); else if (this.core) this.core.config(c); }
+  // ---------- electronic drum kit (USB-MIDI, e.g. Alesis Surge) ----------
+  // Each pad sends a note with its velocity; a hit becomes the same 'onset' event the microphone gives,
+  // plus which drum it was. Needs Web MIDI: Chrome or Edge on a computer.
+  async startMidi() {
+    await this.init();
+    this.input = 'midi';
+    if (!this.midi) {
+      if (!navigator.requestMIDIAccess) return { ok: false, reason: 'nomidi' };
+      if (!window.isSecureContext) return { ok: false, reason: 'insecure' };
+      try { this.midi = await navigator.requestMIDIAccess(); } catch (e) { return { ok: false, reason: 'mididenied' }; }
+      const hook = () => { this.midiInputs = [...this.midi.inputs.values()]; this.midiInputs.forEach(i => { i.onmidimessage = e => this._midiMsg(e); }); };
+      hook(); this.midi.onstatechange = hook;
+    }
+    this.midiInputs = [...this.midi.inputs.values()];
+    if (!this.midiInputs.length) return { ok: false, reason: 'nokit' };
+    return { ok: true, names: this.midiInputs.map(i => i.name) };
+  }
+  midiNames() { return (this.midiInputs || []).filter(i => i.state !== 'disconnected').map(i => i.name); }
+  useMic() { this.input = 'mic'; }
+  // how late a hit on the kit lands after the click is scheduled: the speakers' delay, plus the module's few ms
+  kitLatency() { return ((this.ctx && (this.ctx.outputLatency || this.ctx.baseLatency)) || 0.01) + 0.004; }
+  _midiMsg(e) {
+    const [st, note, vel] = e.data || [];
+    if ((st & 0xf0) !== 0x90 || !vel) return; // note-on only
+    const drum = drumOf(note);
+    this.midiHandlers.forEach(h => h({ note, vel, drum }));
+    if (drum === 'pedal' || this.input !== 'midi' || this.inputOff) return; // the hi-hat pedal "chick" isn't a stroke
+    const ago = Math.max(0, performance.now() - (e.timeStamp || performance.now())) / 1000;
+    const m = { type: 'onset', time: this.now() - ago, peak: vel / 127, drum, note, midi: true };
+    this.onsetHandlers.forEach(h => h(m));
+    this.meterHandlers.forEach(h => h({ type: 'meter', level: vel / 127 }));
+  }
+  onMidi(fn) { this.midiHandlers.add(fn); return () => this.midiHandlers.delete(fn); }
+  config(c) { if ('enabled' in c) this.inputOff = !c.enabled;
+    if (this.node) this.node.port.postMessage({ type: 'config', ...c }); else if (this.core) this.core.config(c); }
   onOnset(fn) { this.onsetHandlers.add(fn); return () => this.onsetHandlers.delete(fn); }
   onMeter(fn) { this.meterHandlers.add(fn); return () => this.meterHandlers.delete(fn); }
 
@@ -147,6 +182,15 @@ class Engine {
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
 }
 export const audio = new Engine();
+
+// General-MIDI drum notes, which the Alesis Surge module sends by default (kick 36, snare 38, hi-hat 42/46/44 ...).
+const DRUMS = {
+  kick: [35, 36], snare: [37, 38, 39, 40], hat: [22, 23, 26, 42, 46], pedal: [44],
+  tom: [41, 43, 45, 47, 48, 50], crash: [49, 52, 55, 57], ride: [51, 53, 59],
+};
+const NOTE_DRUM = {}; Object.entries(DRUMS).forEach(([d, ns]) => ns.forEach(n => NOTE_DRUM[n] = d));
+export const drumOf = note => NOTE_DRUM[note] || 'other';
+export const DRUM_HE = { kick: 'בס', snare: 'סנר', hat: 'היי-האט', pedal: 'פדל היי-האט', tom: 'טום', crash: 'קראש', ride: 'רייד', other: 'אחר' };
 
 // ---------- calibration helpers ----------
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };

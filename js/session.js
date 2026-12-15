@@ -42,7 +42,7 @@ export async function runSession(p, onExit) {
 }
 
 async function prepareMic(S) {
-  const r = await ensureMic();
+  const r = await ensureMic(S.p);
   if (!r.ok) {
     render(`${coachHTML('')}<div class="card col">${micErrorHTML(r.reason)}<div class="row"><button class="btn primary" id="retry">נסו שוב</button><button class="btn" id="back">חזרה</button></div></div>`);
     say('אני צריך את המיקרופון כדי לשמוע אותך. בקש עזרה מאבא או אמא.');
@@ -151,7 +151,7 @@ async function greet(S) {
 }
 
 async function micCheck(S) {
-  frame(S, `<div class="card col center"><h3>בדיקת שמיעה</h3><p>תכה מכה אחת חזקה על ה${S.p.settings.surface === 'pad' ? 'פד' : 'כרית'}.</p>
+  frame(S, `<div class="card col center"><h3>בדיקת שמיעה</h3><p>תכה מכה אחת חזקה על ה${{ pad: 'פד', pillow: 'כרית', kit: 'סנר' }[S.p.settings.surface] || 'פד'}.</p>
     <div class="meter"><i id="meterFill"></i></div><p class="muted small" id="mcStatus">מקשיב...</p>
     <div class="row" style="justify-content:center" hidden id="mcBtns"><button class="btn" id="mcRetry">נסה שוב</button><button class="btn" id="mcRecal">כיול מחדש</button><button class="btn quiet" id="mcSkip">להמשיך בכל זאת</button></div></div>`);
   const fill = $('#meterFill'), c = store.calib(S.p);

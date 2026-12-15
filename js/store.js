@@ -1,5 +1,6 @@
 // Local persistence: profiles, progress, calibration, history.
 import { SKILLS, UNITS } from './curriculum.js';
+import { audio } from './audio.js';
 
 const KEY = 'ritmo-coach-v1';
 let db = null;
@@ -63,7 +64,11 @@ export function beltIndex(p) {
 }
 export function dayKey(d = new Date()) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 export function yesterdayKey() { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); }
-export function calib(p) { return p.calib[p.settings.surface] || null; }
+export function calib(p) {
+  // an electronic kit needs no calibration: every hit arrives as a precise, labelled MIDI note
+  if (p.settings.surface === 'kit') return { threshold: 0.02, noise: 0, hitLevel: 0.5, latency: audio.kitLatency(), bleed: 0, method: 'midi', ts: 0 };
+  return p.calib[p.settings.surface] || null;
+}
 export function addRound(p, r) { p.rounds.push(r); if (p.rounds.length > 400) p.rounds.splice(0, p.rounds.length - 400); }
 export function tallyWeak(p, list) {
   Object.keys(p.weakTally).forEach(k => p.weakTally[k] *= 0.85);

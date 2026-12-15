@@ -1,5 +1,6 @@
 // Onboarding, profile picker, home (journey), parents' area.
-import { audio } from './audio.js';
+import { audio, DRUM_HE } from './audio.js';
+let kitOff = null;
 import { SKILLS, UNITS, BELTS, SKILL_BY_ID } from './curriculum.js';
 import { planSession, targetOf, startOf } from './coach.js';
 import { TIPS } from './grader.js';
@@ -60,9 +61,10 @@ async function onboarding(existing, backTo = null) {
     draft.surface = await choose(`על מה אתה מתופף, ${draft.name}?`, [
       ['pad', '🥁', 'פד אימון', 'המקל קופץ בחזרה'],
       ['pillow', '🛋️', 'כרית או ספר', 'המקל לא קופץ, מחזק ידיים'],
+      ['kit', '🎛️', 'תופים חשמליים', 'מחוברים למחשב בכבל USB'],
     ], 'על מה אתה מתופף?');
-    // 4. headphones
-    draft.headphones = (await choose('יש אוזניות?', [
+    // 4. headphones (an electronic kit plays into its own headphones and doesn't need the mic)
+    draft.headphones = draft.surface === 'kit' ? false : (await choose('יש אוזניות?', [
       ['no', '🔈', 'בלי אוזניות', 'הטיק-טק מהרמקול'],
       ['yes', '🎧', 'עם אוזניות', 'מדויק יותר, מומלץ'],
     ], 'יש לך אוזניות? עם אוזניות אני שומע אותך יותר טוב.')) === 'yes';
@@ -70,16 +72,20 @@ async function onboarding(existing, backTo = null) {
     existing.settings.surface = draft.surface; existing.settings.headphones = draft.headphones; store.save();
   }
   const p = existing;
-  // 5. parents: microphone
+  // 5. parents: microphone, or the electronic kit
+  const kit = p.settings.surface === 'kit';
   render(`${coachHTML('עכשיו צריך עזרה קטנה מאבא או אמא.')}
-    <div class="card col"><h3>להורים: גישה למיקרופון</h3>
+    ${kit ? `<div class="card col"><h3>להורים: חיבור התופים</h3>
+    <p>חברו את מודול התופים למחשב בכבל USB והדליקו אותו. ריתמו מקבל מהתופים כל מכה: איזה תוף, מתי ובאיזו עוצמה. לא צריך מיקרופון ולא כיול.</p>
+    <p class="muted small">עובד ב-Chrome או Edge במחשב (Mac או Windows). הדפדפן יבקש אישור ל"מכשירי MIDI".</p>
+    <div id="micErr"></div><div><button class="btn primary" id="mic">חיבור לתופים</button></div></div>` : `<div class="card col"><h3>להורים: גישה למיקרופון</h3>
     <p>ריתמו מקשיב למכות דרך המיקרופון כדי לבדוק דיוק, יציבות ועוצמה. הצליל מעובד רק במכשיר הזה ולא נשמר או נשלח לשום מקום.</p>
     <p class="muted small">הדפדפן יבקש אישור. אחר כך נעשה כיול קצר של דקה.</p>
-    <div id="micErr"></div><div><button class="btn primary" id="mic">אפשר מיקרופון</button></div></div>`);
+    <div id="micErr"></div><div><button class="btn primary" id="mic">אפשר מיקרופון</button></div></div>`}`);
   say('עכשיו צריך עזרה קטנה מאבא או אמא, כדי שאוכל לשמוע אותך.');
   for (;;) {
     await new Promise(r => $('#mic').onclick = r);
-    const r = await ensureMic();
+    const r = await ensureMic(p);
     if (r.ok) break;
     $('#micErr').innerHTML = micErrorHTML(r.reason);
   }
@@ -197,7 +203,7 @@ function parentGate() {
 const WEAK_TXT = {
   miss: 'מדלג על מכות', extra: 'מכות מיותרות (המקל קופץ)', rush: 'נוטה למהר לפני הטיק', drag: 'נוטה לאחר אחרי הטיק', unsteady: 'קצב לא יציב',
   double: 'המכה השנייה בדאבל חלשה', leftWeak: 'יד שמאל חלשה מימין', rightWeak: 'יד ימין חלשה משמאל', accent: 'אקצנט לא בולט', uneven: 'עוצמה לא אחידה',
-  footLate: 'הרגל מאחרת אחרי היד', footEarly: 'הרגל ממהרת לפני היד',
+  footLate: 'הרגל מאחרת אחרי היד', kit_hat: 'היי-האט לא מדויק', kit_snare: 'סנר לא מדויק', kit_kick: 'בס לא מדויק', footEarly: 'הרגל ממהרת לפני היד',
 };
 
 // The drummer whose data the parents' area shows; switching here doesn't change who is drumming.
@@ -296,7 +302,10 @@ function settings(p, el) {
   el.innerHTML = `
     <div class="card">
       <div class="setrow"><span class="lbl"><b>אורך אימון</b><br><span class="muted small">המאמן מתאים כמה סיבובים יהיו</span></span>${seg('sessionMin', [[5, '5 דק׳'], [10, '10'], [15, '15'], [20, '20']])}</div>
-      <div class="setrow"><span class="lbl"><b>משטח</b><br><span class="muted small">משנה מסנן, טיק-טק, יעדי מהירות (כרית: 10% לאט יותר)</span></span>${seg('surface', [['pad', 'פד'], ['pillow', 'כרית / ספר']])}</div>
+      <div class="setrow"><span class="lbl"><b>משטח</b><br><span class="muted small">משנה מסנן, טיק-טק, יעדי מהירות (כרית: 10% לאט יותר)</span></span>${seg('surface', [['pad', 'פד'], ['pillow', 'כרית / ספר'], ['kit', 'תופים חשמליים']])}</div>
+      ${S.surface === 'kit' ? `<div class="setrow col" style="align-items:stretch"><span class="lbl"><b>תופים חשמליים (MIDI)</b><br><span class="muted small">חברו את המודול בכבל USB, ולחצו "בדיקת תופים". הכו על כל תוף ובדקו שהשם נכון.</span></span>
+        <div class="row"><button class="btn" id="kitTest">🎛️ בדיקת תופים</button><span class="small" id="kitName"></span></div>
+        <div class="kitlog" id="kitLog"></div></div>` : ''}
       <div class="setrow"><span class="lbl"><b>אוזניות</b><br><span class="muted small">עם אוזניות: צלילי עזרה בתחילת שלב, אין סינון טיק-טק</span></span>${seg('headphones', [[false, 'בלי'], [true, 'עם']])}</div>
       <div class="setrow"><span class="lbl"><b>עוצמת טיק-טק</b></span><input type="range" id="vol" min="0.2" max="1" step="0.05" value="${S.volume}" style="flex:1;min-width:150px"></div>
     </div>
@@ -304,7 +313,7 @@ function settings(p, el) {
     <div class="card col"><h3>כיול</h3>
       ${['pad', 'pillow'].map(k => `<p class="small">${k === 'pad' ? 'פד' : 'כרית'}: ${c[k] && c[k].method === 'skipped' ? 'דילגו על הכיול (ערכים רגילים)' : c[k] ? `כויל ${new Date(c[k].ts).toLocaleDateString('he-IL')} · עיכוב ${Math.round(c[k].latency * 1000)}ms` : 'לא כויל'}</p>`).join('')}
       <p class="muted small">כיילו מחדש כשמחליפים מכשיר, מקום, אוזניות (במיוחד בלוטות׳) או כשהבדיקה נראית לא מדויקת.</p>
-      <div><button class="btn" id="recal">כיול מחדש (${S.surface === 'pad' ? 'פד' : 'כרית'})</button></div></div>
+      ${S.surface === 'kit' ? '<p class="small">תופים חשמליים: אין צורך בכיול.</p>' : `<div><button class="btn" id="recal">כיול מחדש (${S.surface === 'pad' ? 'פד' : 'כרית'})</button></div>`}</div>
     <div class="card col"><h3>מתופפים</h3>
       <div class="row"><label for="rn" class="small">שם:</label><input id="rn" class="field" style="font-size:18px;max-width:220px;padding:8px 12px" value="${esc(p.name)}"><button class="btn" id="saveName">שמירה</button></div>
       <div class="row"><button class="btn" id="addKid">➕ הוספת מתופף</button><button class="btn" id="switch">החלפת מתופף</button></div></div>
@@ -321,7 +330,18 @@ function settings(p, el) {
   if ($('#voiceTest')) $('#voiceTest').onclick = async e => { const btn = e.currentTarget, log = $('#voiceLog'); btn.disabled = true; log.textContent = ''; await voiceTest(t => { log.textContent += (log.textContent ? '\n' : '') + t; }); btn.disabled = false; };
   $('#vol').oninput = e => { S.volume = +e.target.value; audio.setVolume(S.volume); store.save(); };
   $('#checkUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
-  $('#recal').onclick = async () => { await audio.init(); await calibrationFlow(p, { fromParents: true }); parents('settings'); };
+  if ($('#kitTest')) $('#kitTest').onclick = async () => {
+    const r = await audio.startMidi();
+    if (!r.ok) { $('#kitName').innerHTML = micErrorHTML(r.reason); return; }
+    $('#kitName').textContent = '✓ מחובר: ' + r.names.join(', ');
+    const log = $('#kitLog'); if (kitOff) kitOff();
+    kitOff = audio.onMidi(({ note, vel, drum }) => {
+      if (!document.contains(log)) { kitOff(); kitOff = null; return; }
+      log.insertAdjacentHTML('afterbegin', `<div><b>${DRUM_HE[drum]}</b> <span class="muted tnum">תו ${note} · עוצמה ${vel}</span></div>`);
+      while (log.children.length > 6) log.lastChild.remove();
+    });
+  };
+  if ($('#recal')) $('#recal').onclick = async () => { await audio.init(); await calibrationFlow(p, { fromParents: true }); parents('settings'); };
   $('#saveName').onclick = () => { const v = $('#rn').value.trim(); if (v) { p.name = v; store.save(); toast('נשמר'); } };
   $('#savePass').onclick = async () => { const v = $('#np').value; if (v.length < 4) return toast('לפחות 4 תווים'); await store.setParentPass(v); $('#np').value = ''; toast('הסיסמה הוחלפה'); };
   $('#addKid').onclick = () => { const back = store.active()?.id ?? p.id; viewId = null; store.setActive(null); onboarding(undefined, back); };

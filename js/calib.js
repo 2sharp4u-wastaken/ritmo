@@ -12,13 +12,18 @@ export function micErrorHTML(reason) {
     unsupported: 'הדפדפן הזה לא תומך בהקלטה. נסו Chrome, Safari או Edge מעודכנים.',
     nodevice: 'לא נמצא מיקרופון. בדקו שהמכשיר מחובר ושאף אפליקציה אחרת לא משתמשת בו.',
     worklet: 'הדפדפן לא הצליח לטעון את מנוע ההאזנה. נסו לעדכן את הדפדפן.',
+    nomidi: 'הדפדפן הזה לא תומך בחיבור לתופים חשמליים (MIDI). פתחו את האפליקציה ב-Chrome או Edge במחשב (Safari לא תומך).',
+    mididenied: 'הגישה לתופים נחסמה. בהגדרות האתר (סמל המנעול ליד הכתובת) אפשרו "מכשירי MIDI" ורעננו את הדף.',
+    nokit: 'לא נמצאו תופים מחוברים. חברו את מודול ה-Alesis למחשב בכבל USB, הדליקו אותו, ולחצו "נסו שוב".',
   }[reason] || 'משהו השתבש עם המיקרופון.';
   return `<div class="notice err"><b>להורים:</b> ${esc(msg)}</div>`;
 }
 
-export async function ensureMic() {
-  const r = await audio.startMic();
-  return r;
+// Opens the drummer's input: the electronic kit over MIDI, or the microphone.
+export async function ensureMic(p) {
+  if (p && p.settings.surface === 'kit') return audio.startMidi();
+  audio.useMic();
+  return audio.startMic();
 }
 
 export function applyCalib(p) {
@@ -43,7 +48,7 @@ const shell = (inner) => render(`
 // Skipped calibration: typical values, so practice can start right away. The metronome's own echo
 // is still learned during each round's count-in (see Grader.learnEcho).
 async function skipCalibration(p) {
-  const mic = await ensureMic();
+  const mic = await ensureMic(p);
   if (!mic.ok) return false;
   p.calib[p.settings.surface] = { threshold: 0.02, noise: 0, hitLevel: 0, latency: 0.08, bleed: 0, method: 'skipped', ts: Date.now() };
   store.save(); applyCalib(p);
@@ -53,6 +58,7 @@ async function skipCalibration(p) {
 
 // Full calibration. Returns true when saved.
 export async function calibrationFlow(p, { fromParents = false } = {}) {
+  if (p.settings.surface === 'kit') return true; // nothing to calibrate on an electronic kit
   const surf = p.settings.surface, isPad = surf === 'pad';
   shell(`<p>הניחו את הטלפון או המחשב על השולחן, בערך מטר מה${isPad ? 'פד' : 'כרית'}, במקום שקט.</p>
     <p class="muted small">${p.settings.headphones ? 'אוזניות מחוברות: נכייל עם תיפוף יחד עם הטיק.' : 'בלי אוזניות: הרמקול צריך להיות פתוח בעוצמה בינונית.'}</p>
@@ -60,7 +66,7 @@ export async function calibrationFlow(p, { fromParents = false } = {}) {
     <p class="muted small">אפשר לדלג ולכייל מאוחר יותר מאזור ההורים. בלי כיול הבדיקה פחות מדויקת.</p>`);
   say(`עכשיו אני לומד איך נשמע ה${isPad ? 'פד' : 'כרית'} שלך. זה לוקח דקה.`);
   if (await new Promise(r => { $('#go').onclick = () => r(false); $('#skip').onclick = () => r(true); })) return skipCalibration(p);
-  const mic = await ensureMic();
+  const mic = await ensureMic(p);
   if (!mic.ok) { $('#calBody').innerHTML = micErrorHTML(mic.reason) + `<button class="btn" id="retry">נסו שוב</button>`; say('אני לא שומע את המיקרופון. בקש עזרה מאבא או אמא.'); await new Promise(r => $('#retry').onclick = r); return calibrationFlow(p, { fromParents }); }
   audio.setProfile(surf);
 

@@ -60,7 +60,7 @@ export class Grader {
       }
     }
     const t = o.time - this.latency;
-    if (t < this.r.t0 - this.w.max) { this.countIn.push(o); this.learnEcho(); return null; } // count-in
+    if (t < this.r.t0 - this.w.max) { if (!o.midi) { this.countIn.push(o); this.learnEcho(); } return null; } // count-in (a kit has no echo)
     if (this.isEcho(o)) { this.ignored++; return null; }
     this.raw.push({ t, peak: o.peak });
     if (t > this.r.end + this.w.max) return null; // after the end

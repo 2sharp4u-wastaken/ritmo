@@ -33,6 +33,9 @@ export const ROCK = {
   tips: {
     extra: 'שמעתי מכות כפולות. כשמכים ביחד במצילה ובסנר או בבס, שינחתו בדיוק באותו רגע.',
     accent: 'הסנר והבס צריכים להישמע חזק יותר מהמצילה לבד. תן לסנר מכה חזקה ב-2 וב-4!',
+    kit_hat: 'ההיי-האט פחות מדויק משאר התופים. נגן רק אותו כמה פעמים, יציב ושווה, ואז תוסיף את השאר.',
+    kit_snare: 'הסנר לא נופל בדיוק. ספור בקול ותכה בסנר בדיוק על "2" ועל "4".',
+    kit_kick: 'הבס פחות מדויק. נגן לאט, ובדוק שהרגל נוחתת בדיוק יחד עם ההיי-האט.',
   },
   // every 8th is played; slots with snare or bass should sound louder
   cyc: item => ALL.map(k => ({ col: k, hand: 'R', acc: SNARE.includes(k) || item.bass.includes(k) })),
@@ -172,7 +175,7 @@ function stopLoop() {
 }
 
 async function prepareMic(p) {
-  const r = await ensureMic();
+  const r = await ensureMic(p);
   if (!r.ok) {
     render(`${coachHTML('')}<div class="card col">${micErrorHTML(r.reason)}<div class="row"><button class="btn" id="back">חזרה</button></div></div>`);
     say('אני צריך את המיקרופון כדי לשמוע אותך. בקש עזרה מאבא או אמא.');
@@ -197,13 +200,20 @@ function playTake(G, p, item, bpm, { bars = BARS }) {
     audio.config({ refractory: Math.max(0.035, iv * 0.45), enabled: true });
     // only the metronome while grading, unless headphones keep the kit out of the mic
     clicks.forEach(k => audio.click(k.t, k.strong));
-    if (p.settings.headphones) for (let s = 0; s < bars * 8; s++) item.rows.forEach(r => { if (r.on.includes(s % 8)) audio.drum(t0 + s * iv, r.cls, 0.6); });
+    const kit = p.settings.surface === 'kit' && audio.input === 'midi';
+    if (p.settings.headphones && !kit) for (let s = 0; s < bars * 8; s++) item.rows.forEach(r => { if (r.on.includes(s % 8)) audio.drum(t0 + s * iv, r.cls, 0.6); });
     if (window.__ritmo && window.__ritmo.onRound) window.__ritmo.onRound(round);
     document.body.dataset.awake = '1'; keepAwake(true);
-    const g = new Grader(round, { latency: c.latency, bleed: p.settings.headphones ? 0 : c.bleed, hitLevel: c.hitLevel || 0 });
-    const mark = (col, j) => { const el = document.querySelector(`[data-res="${col}"]`); if (el) el.className = 'res ' + j; };
-    const offOn = audio.onOnset(o => { const r = g.onset(o); if (r && !r.extra) mark(r.note.col, r.judgement); });
-    const missT = setInterval(() => g.missesUntil(audio.now()).forEach(nt => mark(nt.col, 'miss')), 80);
+    const opts = { latency: c.latency, bleed: p.settings.headphones ? 0 : c.bleed, hitLevel: c.hitLevel || 0 };
+    // an electronic kit says which drum each hit was, so every row of the grid is graded on its own
+    const g = kit ? new KitGrader(G, item, round, bars, opts) : new Grader(round, opts);
+    const mark = (col, j, row) => {
+      const el = document.querySelector(`[data-res="${col}"]`); // the dot under a column shows its worst hit
+      if (el && (!el.dataset.j || RANK[j] >= RANK[el.dataset.j])) { el.className = 'res ' + j; el.dataset.j = j; }
+      const cell = row && document.querySelector(`.bgrid:not(.mini) i.${row}[data-col="${col}"]`); if (cell) cell.dataset.j = j;
+    };
+    const offOn = audio.onOnset(o => { const r = g.onset(o); if (r && !r.extra) mark(r.note.col, r.judgement, r.note.row); });
+    const missT = setInterval(() => g.missesUntil(audio.now()).forEach(nt => mark(nt.col, 'miss', nt.row)), 80);
     const outLat = (audio.ctx.outputLatency || audio.ctx.baseLatency) || 0;
     let raf = 0, lastSlot = -1;
     const draw = () => {
@@ -213,7 +223,7 @@ function playTake(G, p, item, bpm, { bars = BARS }) {
         if (cnt) cnt.textContent = '';
         const slot = Math.floor((now - t0) / iv);
         if (slot !== lastSlot && slot < bars * 8) {
-          if (slot % 8 === 0) $$('.res').forEach(e => e.className = 'res');
+          if (slot % 8 === 0) { $$('.res').forEach(e => { e.className = 'res'; delete e.dataset.j; }); $$('.bgrid i[data-j]').forEach(e => delete e.dataset.j); }
           showSlot(G, slot % 8);
           lastSlot = slot;
         }
@@ -234,10 +244,51 @@ function playTake(G, p, item, bpm, { bars = BARS }) {
       const secs = round.end - (t0 - COUNT_IN * beatLen);
       store.addPracticeTime(p, secs); store.save();
       const m = Object.assign(g.finalize({ surface: p.settings.surface }), { secs });
-      if (G.analyze) G.analyze(round, m);
+      if (G.analyze) G.analyze(kit ? { notes: g.notes, iv } : round, m);
       done(m);
     }, (round.end - audio.now() + 0.6) * 1000);
   });
+}
+
+const RANK = { perfect: 0, good: 1, early: 2, late: 2, miss: 3 };
+// which kit drums count for a grid row (a crash or ride can stand in for the hi-hat)
+const ACCEPT = { hat: ['hat', 'ride', 'crash'], snare: ['snare'], kick: ['kick'] };
+
+// Grades a take on an electronic kit: one Grader per grid row, fed only that row's drum, then one combined result.
+class KitGrader {
+  constructor(G, item, base, bars, opts) {
+    this.extra = 0;
+    this.parts = item.rows.filter(r => r.on.length).map(r => {
+      const on = [...r.on].sort((a, b) => a - b), notes = [];
+      for (let b = 0; b < bars; b++) on.forEach((col, i) => notes.push({ k: notes.length, t: base.t0 + (b * 8 + col) * base.iv, hand: r.cls === 'kick' ? 'L' : 'R', acc: false, pos: i, col, row: r.cls, match: null }));
+      const cyc = on.map(col => ({ col, hand: 'R', acc: false }));
+      const round = { ...base, notes, cycleLen: cyc.length, cyc, dynMode: r.cls === 'hat' ? 'all' : 'none' };
+      return { cls: r.cls, accept: (G.accept && G.accept[r.cls]) || ACCEPT[r.cls] || [r.cls], g: new Grader(round, opts), round };
+    });
+  }
+  get notes() { return this.parts.flatMap(x => x.round.notes); }
+  onset(o) {
+    const part = this.parts.find(x => x.accept.includes(o.drum));
+    if (!part) { if (o.time > this.parts[0].round.t0 - 0.2) this.extra++; return { extra: true }; }
+    return part.g.onset(o);
+  }
+  missesUntil(now) { return this.parts.flatMap(x => x.g.missesUntil(now)); }
+  finalize(o) {
+    const ms = this.parts.map(x => ({ cls: x.cls, m: x.g.finalize(o) })), total = ms.reduce((a, x) => a + x.m.total, 0);
+    const w = f => ms.reduce((a, x) => a + f(x.m) * x.m.total, 0) / total;
+    const cnt = { perfect: 0, good: 0, early: 0, late: 0, miss: 0, extra: this.extra };
+    ms.forEach(x => ['perfect', 'good', 'early', 'late', 'miss', 'extra'].forEach(k => cnt[k] += k === 'extra' ? x.m.cnt.extra : x.m.cnt[k]));
+    const score = Math.max(0, Math.round(w(m => m.score) - Math.min(10, this.extra / total * 30)));
+    // the weakest drum first, when one clearly lags behind the others
+    const sorted = [...ms].sort((a, b) => a.m.score - b.m.score), weak = [];
+    if (ms.length > 1 && sorted[0].m.score < 80 && sorted[sorted.length - 1].m.score - sorted[0].m.score >= 10) weak.push('kit_' + sorted[0].cls);
+    ms.forEach(x => x.m.weak.forEach(k => { if (!weak.includes(k)) weak.push(k); }));
+    return {
+      score, cnt, total, timingAcc: +w(m => m.timingAcc).toFixed(3), meanOff: +w(m => m.meanOff).toFixed(4), sd: +w(m => m.sd).toFixed(4),
+      consistency: +w(m => m.consistency).toFixed(3), dyn: { drums: Object.fromEntries(ms.map(x => [x.cls, x.m.score])) }, dynScore: null, weak,
+      stars: score >= 90 ? 3 : score >= 75 ? 2 : score >= 60 ? 1 : 0,
+    };
+  }
 }
 
 function afterRound(G, p, item, bpm, m, log) {
