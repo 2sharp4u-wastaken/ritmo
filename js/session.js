@@ -168,9 +168,12 @@ async function micCheck(S) {
   if (a === 'recal') { await calibrationFlow(S.p); applyCalib(S.p); return micCheck(S); }
 }
 
+export const kitSplit = p => p.settings.surface === 'kit' && (p.settings.kitHands || 'split') === 'split';
 function readyCard(sk, bpm, label) {
+  const p = store.active();
   return `<div class="stagecard">
       <div class="hwinfo"><span>${label} · ${esc(sk.title)}</span><span class="tnum">🥁 ${bpm}</span></div>
+      ${p && kitSplit(p) ? '<div class="kithands"><span class="R">R = טום</span><span class="L">L = סנר</span></div>' : ''}
       <div class="sticking" id="sticking">${stickingHTML(sk)}</div>
       <canvas class="hw" id="hw"></canvas>
       <p class="lookhint">${esc(sk.look)}</p>
@@ -232,7 +235,16 @@ function playRound(S, sk, bpm, { demo, beats, guides, hw }) {
     hw.setRound(round, { demo });
     if (window.__ritmo && window.__ritmo.onRound && !demo) window.__ritmo.onRound(round);
     const g = new Grader(round, { latency: c.latency, bleed: p.settings.headphones ? 0 : c.bleed, hitLevel: c.hitLevel || 0 });
-    const offOn = demo ? () => {} : audio.onOnset(o => { const r = g.onset(o); if (!r) return; if (r.extra) hw.judge(null, 'extra'); else hw.judge(r.note, r.judgement); });
+    // electronic kit: right hand on a tom, left hand on the snare, so the app knows which hand hit (parents can turn this off)
+    const split = kitSplit(p);
+    const offOn = demo ? () => {} : audio.onOnset(o => {
+      if (o.midi) {
+        if (o.drum === 'kick' || o.drum === 'pedal') return; // feet aren't part of the hand exercises
+        if (split) o = { ...o, hand: o.drum === 'snare' || o.drum === 'hat' ? 'L' : o.drum === 'tom' || o.drum === 'ride' || o.drum === 'crash' ? 'R' : null };
+      }
+      const r = g.onset(o); if (!r) return;
+      if (r.wrongHand) hw.judge({ hand: o.hand }, 'wrong'); else if (r.extra) hw.judge(null, 'extra'); else hw.judge(r.note, r.judgement);
+    });
     const missT = demo ? 0 : setInterval(() => g.missesUntil(audio.now()).forEach(n => hw.judge(n, 'miss')), 80);
     let finished = false;
     const done = (val) => { if (finished) return; finished = true; offOn(); clearInterval(missT); clearTimeout(endT); S.round = null; audio.config({ enabled: true }); resolve(val); };

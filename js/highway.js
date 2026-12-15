@@ -1,8 +1,8 @@
 // Falling-notes highway on canvas. Left lane = left hand, right lane = right hand.
 import { audio } from './audio.js';
 
-const JTEXT = { perfect: 'מושלם!', good: 'יופי', early: 'מוקדם', late: 'מאוחר', miss: 'פספוס', extra: 'מכה נוספת' };
-const JCOL = { perfect: '#3BE39C', good: '#7FD6FF', early: '#FFC433', late: '#FFC433', miss: '#FF6B8B', extra: '#B9C3E0' };
+const JTEXT = { perfect: 'מושלם!', good: 'יופי', early: 'מוקדם', late: 'מאוחר', miss: 'פספוס', extra: 'מכה נוספת', wrong: 'יד אחרת!' };
+const JCOL = { perfect: '#3BE39C', good: '#7FD6FF', early: '#FFC433', late: '#FFC433', miss: '#FF6B8B', extra: '#B9C3E0', wrong: '#FF9F43' };
 
 export class Highway {
   constructor(canvas, { onPos } = {}) {

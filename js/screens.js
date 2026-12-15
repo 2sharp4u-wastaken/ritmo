@@ -203,7 +203,7 @@ function parentGate() {
 const WEAK_TXT = {
   miss: 'מדלג על מכות', extra: 'מכות מיותרות (המקל קופץ)', rush: 'נוטה למהר לפני הטיק', drag: 'נוטה לאחר אחרי הטיק', unsteady: 'קצב לא יציב',
   double: 'המכה השנייה בדאבל חלשה', leftWeak: 'יד שמאל חלשה מימין', rightWeak: 'יד ימין חלשה משמאל', accent: 'אקצנט לא בולט', uneven: 'עוצמה לא אחידה',
-  footLate: 'הרגל מאחרת אחרי היד', kit_hat: 'היי-האט לא מדויק', kit_snare: 'סנר לא מדויק', kit_kick: 'בס לא מדויק', footEarly: 'הרגל ממהרת לפני היד',
+  wrongHand: 'ידיים מתחלפות (ימין/שמאל)', footLate: 'הרגל מאחרת אחרי היד', kit_hat: 'היי-האט לא מדויק', kit_snare: 'סנר לא מדויק', kit_kick: 'בס לא מדויק', footEarly: 'הרגל ממהרת לפני היד',
 };
 
 // The drummer whose data the parents' area shows; switching here doesn't change who is drumming.
@@ -298,12 +298,15 @@ function history(p, el) {
 
 function settings(p, el) {
   const S = p.settings, c = p.calib;
+  if (S.kitHands == null) S.kitHands = 'split';
   const seg = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, t]) => `<button data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   el.innerHTML = `
     <div class="card">
       <div class="setrow"><span class="lbl"><b>אורך אימון</b><br><span class="muted small">המאמן מתאים כמה סיבובים יהיו</span></span>${seg('sessionMin', [[5, '5 דק׳'], [10, '10'], [15, '15'], [20, '20']])}</div>
       <div class="setrow"><span class="lbl"><b>משטח</b><br><span class="muted small">משנה מסנן, טיק-טק, יעדי מהירות (כרית: 10% לאט יותר)</span></span>${seg('surface', [['pad', 'פד'], ['pillow', 'כרית / ספר'], ['kit', 'תופים חשמליים']])}</div>
       ${S.surface === 'kit' ? `<div class="setrow col" style="align-items:stretch"><span class="lbl"><b>תופים חשמליים (MIDI)</b><br><span class="muted small">חברו את המודול בכבל USB, ולחצו "בדיקת תופים". הכו על כל תוף ובדקו שהשם נכון.</span></span>
+        <div class="row"><b class="small">באימון התיפוף:</b>${seg('kitHands', [['split', 'ימין על טום, שמאל על סנר'], ['snare', 'הכל על הסנר']])}</div>
+        <p class="muted small">"ימין על טום, שמאל על סנר": ריתמו יודע איזו יד הכתה ובודק שהידיים לא מתחלפות. "הכל על הסנר": כמו על פד, בלי בדיקת ידיים.</p>
         <div class="row"><button class="btn" id="kitTest">🎛️ בדיקת תופים</button><span class="small" id="kitName"></span></div>
         <div class="kitlog" id="kitLog"></div></div>` : ''}
       <div class="setrow"><span class="lbl"><b>אוזניות</b><br><span class="muted small">עם אוזניות: צלילי עזרה בתחילת שלב, אין סינון טיק-טק</span></span>${seg('headphones', [[false, 'בלי'], [true, 'עם']])}</div>

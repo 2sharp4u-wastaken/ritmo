@@ -66,12 +66,17 @@ export class Grader {
     if (t > this.r.end + this.w.max) return null; // after the end
     let best = null, bd = Infinity;
     for (const n of this.r.notes) {
-      if (n.match) continue;
+      if (n.match || (o.hand && n.hand !== o.hand)) continue; // a kit with one drum per hand says which hand hit
       const d = Math.abs(t - n.t);
       if (d < bd) { bd = d; best = n; }
       if (n.t > t + this.w.max) break;
     }
-    if (!best || bd > this.w.max) { this.extra++; return { extra: true }; }
+    if (!best || bd > this.w.max) {
+      this.extra++;
+      // the other hand's note was due right then: the hands got swapped
+      if (o.hand && this.r.notes.some(n => !n.match && n.hand !== o.hand && Math.abs(t - n.t) <= this.w.max)) { this.wrongHand = (this.wrongHand || 0) + 1; return { extra: true, wrongHand: true }; }
+      return { extra: true };
+    }
     const off = t - best.t, a = Math.abs(off);
     const j = a <= this.w.perfect ? 'perfect' : a <= this.w.good ? 'good' : off < 0 ? 'early' : 'late';
     best.match = { off, peak: o.peak, j };
@@ -132,6 +137,8 @@ export class Grader {
 
     // weaknesses, most important first
     const wk = [];
+    cnt.wrongHand = this.wrongHand || 0;
+    if (cnt.wrongHand / total > 0.08) wk.push('wrongHand');
     if (cnt.miss / total > 0.2) wk.push('miss');
     if (cnt.extra / total > 0.15) wk.push('extra');
     if (meanOff < -Math.max(0.018, this.w.perfect * 0.8)) wk.push('rush');
@@ -156,7 +163,7 @@ export class Grader {
 // What a test must show to pass.
 export function testPassed(m) {
   return m.score >= 78 && m.cnt.miss / m.total <= 0.12 && !m.weak.includes('double') && !m.weak.includes('accent')
-    && !m.weak.includes('leftWeak') && !m.weak.includes('rightWeak') && !m.weak.includes('unsteady');
+    && !m.weak.includes('wrongHand') && !m.weak.includes('leftWeak') && !m.weak.includes('rightWeak') && !m.weak.includes('unsteady');
 }
 
 export const TIPS = {
@@ -165,6 +172,7 @@ export const TIPS = {
   rush:     { say: 'אתה ממהר! המכות מגיעות לפני הטיק. תקשיב למטרונום ותחכה לו.', short: 'ממהר' },
   drag:     { say: 'אתה קצת מאחר. נסה להכות בדיוק ביחד עם הטיק.', short: 'מאחר' },
   unsteady: { say: 'הקצב קופץ קצת. תנשום, תספור בראש, וניגן אחיד כמו שעון.', short: 'קצב לא יציב' },
+  wrongHand:{ say: 'הידיים התחלפו. יד ימין (R) מכה על הטום, יד שמאל (L) על הסנר. תסתכל על האותיות ונגן לאט.', short: 'ידיים התחלפו' },
   double:   { say: 'המכה השנייה בתאומים חלשה. תן לה להישמע חזק כמו הראשונה!', short: 'מכה שנייה חלשה' },
   leftWeak: { say: 'יד שמאל חלשה יותר מימין. תן לה להכות קצת יותר חזק.', short: 'שמאל חלשה' },
   rightWeak:{ say: 'יד ימין חלשה יותר משמאל. תן לה להכות קצת יותר חזק.', short: 'ימין חלשה' },
