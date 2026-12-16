@@ -102,13 +102,15 @@ class Engine {
   _midiMsg(e) {
     const [st, note, vel] = e.data || [];
     if ((st & 0xf0) !== 0x90 || !vel) return; // note-on only
-    const drum = drumOf(note);
-    this.midiHandlers.forEach(h => h({ note, vel, drum }));
-    if (drum === 'pedal' || this.input !== 'midi' || this.inputOff) return; // the hi-hat pedal "chick" isn't a stroke
+    const drum = drumOf(note), pad = padOf(note);
+    this.midiHandlers.forEach(h => h({ note, vel, drum, pad }));
+    // the splash comes from moving the hi-hat pedal without a stick: never a stroke
+    if (drum === 'splash' || this.input !== 'midi' || this.inputOff) return;
     const ago = Math.max(0, performance.now() - (e.timeStamp || performance.now())) / 1000;
-    const m = { type: 'onset', time: this.now() - ago, peak: vel / 127, drum, note, midi: true };
+    // the hi-hat pedal "chick" is passed on too (the left-foot game grades it); hand games skip drum 'pedal'
+    const m = { type: 'onset', time: this.now() - ago, peak: vel / 127, drum, pad, note, midi: true };
     this.onsetHandlers.forEach(h => h(m));
-    this.meterHandlers.forEach(h => h({ type: 'meter', level: vel / 127 }));
+    if (drum !== 'pedal') this.meterHandlers.forEach(h => h({ type: 'meter', level: vel / 127 }));
   }
   onMidi(fn) { this.midiHandlers.add(fn); return () => this.midiHandlers.delete(fn); }
   config(c) { if ('enabled' in c) this.inputOff = !c.enabled;
@@ -138,9 +140,18 @@ class Engine {
     const s = c.createBufferSource(), g = c.createGain(); g.gain.value = vol; s.buffer = b; s.connect(g).connect(this.master); s.start(t);
     this.scheduled.push(s);
   }
-  // Synth drum kit for the rock-beats game: 'hat' (closed cymbal), 'snare', 'kick'.
+  // Synth drum kit for the groove games: 'hat' (closed cymbal), 'snare', 'kick', 'tom1'..'tom3' (high to low),
+  // 'pedal' (hi-hat closed by the foot), 'ride', 'crash'.
   drum(t, kind, vol = 1) {
     const c = this.ctx;
+    const TOM = { tom1: [230, 150], tom2: [170, 110], tom3: [120, 75] }[kind];
+    if (TOM) { // a pitched body that bends down, plus a little stick noise
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(TOM[0], t); o.frequency.exponentialRampToValueAtTime(TOM[1], t + 0.25);
+      g.gain.setValueAtTime(0.75 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.42); this.scheduled.push(o);
+      kind = 'stick'; vol *= 0.35;
+    }
     if (kind === 'kick') {
       const o = c.createOscillator(), g = c.createGain();
       o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
@@ -149,10 +160,16 @@ class Engine {
       return;
     }
     if (!this.noise) { const len = c.sampleRate * 0.3, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this.noise = b; }
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), dur = kind === 'hat' ? 0.05 : 0.18;
-    s.buffer = this.noise; f.type = kind === 'hat' ? 'highpass' : 'bandpass'; f.frequency.value = kind === 'hat' ? 7000 : 1800;
-    g.gain.setValueAtTime((kind === 'hat' ? 0.3 : 0.7) * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    // noise voices: [filter type, frequency, loudness, length]
+    const [ft, fq, lv, dur] = {
+      hat: ['highpass', 7000, 0.3, 0.05], pedal: ['highpass', 5000, 0.22, 0.035], ride: ['highpass', 5200, 0.22, 0.35],
+      crash: ['highpass', 3500, 0.35, 0.9], stick: ['bandpass', 2500, 0.5, 0.03],
+    }[kind] || ['bandpass', 1800, 0.7, 0.18];
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; s.loop = dur > 0.28; f.type = ft; f.frequency.value = fq;
+    g.gain.setValueAtTime(lv * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f).connect(g).connect(this.master); s.start(t); s.stop(t + dur + 0.02); this.scheduled.push(s);
+    if (kind === 'ride') this._tone(t, 2400, 0.05 * vol, 0.3, 'sine', 0.001); // the bell-ish ping of a ride
     if (kind === 'snare') this._tone(t, 190, 0.35 * vol, 0.1, 'triangle', 0.001);
   }
   // A soft recorder-like tone for the recorder game's demos (sounding pitch).
@@ -183,14 +200,22 @@ class Engine {
 }
 export const audio = new Engine();
 
-// General-MIDI drum notes, which the Alesis Surge module sends by default (kick 36, snare 38, hi-hat 42/46/44 ...).
+// Drum notes. The Alesis Surge module's defaults (its user guide, Pad MIDI Note Numbers) come first, then General MIDI:
+// kick 36, snare 38 / rim 40, toms 48 45 43 (rims 50 47 58), tom 4 41 (rim 39), hi-hat 42 46 23, pedal 44,
+// splash 21 (the pedal moved without a stick), crash 49 / crash 2 57, ride 51.
 const DRUMS = {
-  kick: [35, 36], snare: [37, 38, 39, 40], hat: [22, 23, 26, 42, 46], pedal: [44],
-  tom: [41, 43, 45, 47, 48, 50], crash: [49, 52, 55, 57], ride: [51, 53, 59],
+  kick: [35, 36], snare: [37, 38, 40], hat: [22, 23, 26, 42, 46], pedal: [44], splash: [21],
+  tom: [39, 41, 43, 45, 47, 48, 50, 58], crash: [49, 52, 55, 57], ride: [51, 53, 59],
 };
+// which tom, high to low (Surge: tom 1 48/50, tom 2 45/47, tom 3 43/58, tom 4 41/39; GM 50 and 48 are the high toms)
+const TOMS = { tom1: [48, 50], tom2: [45, 47], tom3: [43, 58], tom4: [39, 41] };
 const NOTE_DRUM = {}; Object.entries(DRUMS).forEach(([d, ns]) => ns.forEach(n => NOTE_DRUM[n] = d));
+const NOTE_PAD = {}; Object.entries(TOMS).forEach(([d, ns]) => ns.forEach(n => NOTE_PAD[n] = d));
 export const drumOf = note => NOTE_DRUM[note] || 'other';
-export const DRUM_HE = { kick: 'בס', snare: 'סנר', hat: 'היי-האט', pedal: 'פדל היי-האט', tom: 'טום', crash: 'קראש', ride: 'רייד', other: 'אחר' };
+// the pad that was hit: like drumOf, but a tom says which one
+export const padOf = note => NOTE_PAD[note] || drumOf(note);
+export const DRUM_HE = { kick: 'בס', snare: 'סנר', hat: 'היי-האט', pedal: 'פדל היי-האט', splash: 'ספלאש (פדל)', tom: 'טום', crash: 'קראש', ride: 'רייד', other: 'אחר',
+  tom1: 'טום 1', tom2: 'טום 2', tom3: 'טום 3 (פלור)', tom4: 'טום 4' };
 
 // ---------- calibration helpers ----------
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
