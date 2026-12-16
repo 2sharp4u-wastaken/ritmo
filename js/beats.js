@@ -117,6 +117,7 @@ function itemScreen(G, p, item, onExit, log, result = null, { listen = false } =
     listenBtn();
   };
   $('#play').onclick = async () => {
+    if (G.kitOnly && p.settings.surface !== 'kit') { say('את המשחק הזה מנגנים על תופים חשמליים. אבא או אמא יכולים לבחור "תופים חשמליים" באזור ההורים.'); return; }
     stopLoop(); $$('#ctl button, #back, .itemnav button').forEach(b => b.disabled = true);
     await audio.init(); stopSpeaking();
     const hadCalib = !!store.calib(p);
@@ -130,6 +131,14 @@ function itemScreen(G, p, item, onExit, log, result = null, { listen = false } =
   listenBtn();
   if (r) say(r.line, { mood: r.m.stars >= 2 ? 'cheer' : null }).then(() => mood(null));
   else say(item.firstSay || G.firstSay);
+}
+
+// Opens one pattern straight from a link (the practice notebook's QR codes). No sound until the child taps:
+// a page opened by a scan has had no tap yet, so the browser would keep the audio muted.
+export function openItem(G, p, id, onExit) {
+  const item = G.items.find(x => x.id === id); if (!item) return false;
+  itemScreen(G, p, item, onExit, { ts: Date.now(), rounds: 0, xp: 0, best: 0, seconds: 0 });
+  return true;
 }
 
 // Moves the playhead (and the big count, if the game shows one) to an 8th-note slot.
@@ -252,7 +261,10 @@ function playTake(G, p, item, bpm, { bars = BARS }) {
 
 const RANK = { perfect: 0, good: 1, early: 2, late: 2, miss: 3 };
 // which kit drums count for a grid row (a crash or ride can stand in for the hi-hat)
-const ACCEPT = { hat: ['hat', 'ride', 'crash'], snare: ['snare'], kick: ['kick'] };
+const ACCEPT = { hat: ['hat', 'ride', 'crash'], snare: ['snare'], kick: ['kick'], ride: ['ride', 'hat'], crash: ['crash', 'ride'],
+  tom1: ['tom1'], tom2: ['tom2'], tom3: ['tom3', 'tom4'], pedal: ['pedal'] };
+// a foot resting on the hi-hat pedal can "chick" by accident: not an extra stroke unless the game grades that pedal
+const FOOT_NOISE = ['pedal'];
 
 // Grades a take on an electronic kit: one Grader per grid row, fed only that row's drum, then one combined result.
 class KitGrader {
@@ -268,8 +280,12 @@ class KitGrader {
   }
   get notes() { return this.parts.flatMap(x => x.round.notes); }
   onset(o) {
-    const part = this.parts.find(x => x.accept.includes(o.drum));
-    if (!part) { if (o.time > this.parts[0].round.t0 - 0.2) this.extra++; return { extra: true }; }
+    // a tom hit names its pad (tom1, tom2 ...) as well as 'tom', so a row can ask for one tom or any
+    const part = this.parts.find(x => x.accept.includes(o.pad)) || this.parts.find(x => x.accept.includes(o.drum));
+    if (!part) {
+      if (FOOT_NOISE.includes(o.drum)) return null;
+      if (o.time > this.parts[0].round.t0 - 0.2) this.extra++; return { extra: true };
+    }
     return part.g.onset(o);
   }
   missesUntil(now) { return this.parts.flatMap(x => x.g.missesUntil(now)); }
