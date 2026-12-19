@@ -156,12 +156,13 @@ export function home() {
       <span class="gbar"><i style="width:${Math.round(100 * s / max)}%"></i></span><small class="tnum">⭐ ${s} / ${max}</small></button>`).join('')}</div>
     <details class="journey"${today ? '' : ' open'}>
       <summary><h2>המסלול שלי בתיפוף</h2></summary>
+      <p class="small muted">לחצו על שיעור שכבר עברתם (✓) כדי לתרגל אותו שוב, מתי שרוצים.</p>
       ${UNITS.map(u => {
         const list = SKILLS.filter(s => s.unit === u.id), b = BELTS[u.belt];
         return `<div class="unit"><h3><span class="belt" style="background:${b.color};color:${b.ink};padding:2px 10px"><i style="background:${b.color};width:18px;height:8px"></i></span>${esc(u.title)}</h3>
           <div class="nodes">${list.map(s => {
             const ss = store.skillState(p, s.id), i = SKILLS.indexOf(s), state = ss.mastered ? 'done' : i === p.skillIdx ? 'now' : 'locked';
-            return `<div class="node ${state}"><span class="dot">${ss.mastered ? '✓' : state === 'now' ? '▶' : '🔒'}</span><div class="grow"><div class="t">${esc(s.title)}</div><div class="s">${stickHTML(s.pattern)}</div></div></div>`;
+            return `<button class="node ${state}" data-sk="${s.id}"><span class="dot">${ss.mastered ? '✓' : state === 'now' ? '▶' : '🔒'}</span><div class="grow"><div class="t">${esc(s.title)}</div><div class="s">${stickHTML(s.pattern)}</div></div>${ss.mastered ? '<span class="replay">🔁 לתרגל</span>' : ''}</button>`;
           }).join('')}</div></div>`;
       }).join('')}
     </details>
@@ -170,6 +171,13 @@ export function home() {
   say(line);
   $('#start').onclick = async () => { await audio.init(); runSession(p, home); };
   $('#beats').onclick = async () => { await audio.init(); beatsMenu(p, home); };
+  // the journey: tap a lesson already passed to practise it again; the current one starts today's session
+  $$('.node[data-sk]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.sk, ss = store.skillState(p, id);
+    if (ss.mastered) { await audio.init(); runSession(p, home, id); }
+    else if (b.classList.contains('now')) $('#start').click();
+    else toast('השלב הזה ייפתח אחרי שתעבור את השלבים הקודמים 🔒');
+  });
   $('#limbs').onclick = async () => { await audio.init(); limbsMenu(p, home); };
   $('#recorder').onclick = async () => { await audio.init(); recorderMenu(p, home); };
   $('#parents').onclick = () => parentGate();
@@ -292,7 +300,7 @@ function history(p, el) {
     ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.recorder ? '🎵 חלילית' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">סיבובים אחרונים</h3><table class="tbl"><thead><tr><th>שלב</th><th>סוג</th><th>מהירות</th><th>ציון</th><th>סטייה ממוצעת</th><th>הערות</th></tr></thead><tbody>
-    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', beat: 'מקצב', limb: 'יד ורגל', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
+    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', practice: 'תרגול חופשי', beat: 'מקצב', limb: 'יד ורגל', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 

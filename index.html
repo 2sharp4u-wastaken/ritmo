@@ -104,6 +104,9 @@ button{cursor:pointer;border:none;background:none}
 .node.now{box-shadow:0 0 0 3px var(--sun),0 3px 0 var(--line)}
 .node.now .dot{background:var(--sun);color:var(--ink);animation:pulse 1.6s infinite}
 .node.locked{opacity:.55}
+button.node{font:inherit;color:inherit;border:0;text-align:inherit;cursor:pointer}
+.node.done:hover,.node.now:hover{transform:translateY(-1px)}
+.node .replay{flex:none;font-size:13px;font-weight:700;color:var(--ink);background:var(--mint);border-radius:999px;padding:4px 10px}
 .node .t{font-family:var(--f-display);font-weight:600}
 .node .s{font-size:13px;color:var(--muted);direction:ltr;text-align:right;letter-spacing:1px}
 @keyframes pulse{50%{transform:scale(1.12)}}

@@ -8,8 +8,8 @@ import { render, coachHTML, say, mood, $, esc, sleep, confetti, toast, confirmBo
 import { Highway } from './highway.js';
 import { calibrationFlow, ensureMic, applyCalib, micErrorHTML } from './calib.js';
 
-const ICON = { greet: '👋', miccheck: '🎤', warmup: '🔥', review: '🔁', remedial: '🎯', lesson: '🥁', test: '🏅', challenge: '⚡', summary: '🏁' };
-const NAME = { greet: 'שלום', miccheck: 'בדיקה', warmup: 'חימום', review: 'חזרה', remedial: 'תרגיל מיוחד', lesson: 'שיעור', test: 'מבחן', challenge: 'אתגר', summary: 'סיכום' };
+const ICON = { practice: '🔁', greet: '👋', miccheck: '🎤', warmup: '🔥', review: '🔁', remedial: '🎯', lesson: '🥁', test: '🏅', challenge: '⚡', summary: '🏁' };
+const NAME = { practice: 'תרגול חופשי', greet: 'שלום', miccheck: 'בדיקה', warmup: 'חימום', review: 'חזרה', remedial: 'תרגיל מיוחד', lesson: 'שיעור', test: 'מבחן', challenge: 'אתגר', summary: 'סיכום' };
 export { ICON as STEP_ICON, NAME as STEP_NAME };
 
 const PRAISE = {
@@ -22,8 +22,10 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 
 class Abort extends Error {}
 
-export async function runSession(p, onExit) {
-  const S = { p, plan: planSession(p), i: 0, aborted: false, log: { ts: Date.now(), rounds: 0, xp: 0, best: 0, seconds: 0, events: [] }, cleanup: [] };
+// practiceId: replay a lesson already passed (from the journey on the home screen), without touching progression
+export async function runSession(p, onExit, practiceId) {
+  const plan = practiceId ? [{ type: 'miccheck' }, { type: 'practice', skillId: practiceId }, { type: 'summary' }] : planSession(p);
+  const S = { p, plan, i: 0, aborted: false, log: { ts: Date.now(), rounds: 0, xp: 0, best: 0, seconds: 0, events: [] }, cleanup: [] };
   document.body.dataset.awake = '1'; keepAwake(true);
   const ok = await prepareMic(S);
   if (!ok) { document.body.dataset.awake = ''; keepAwake(false); return onExit(); }
@@ -116,6 +118,22 @@ async function runStep(S, step) {
       return;
     }
     case 'lesson': return lesson(S, step, sk);
+    case 'practice': {
+      let bpm = targetOf(p, sk);
+      for (;;) {
+        frame(S, readyCard(sk, bpm, 'תרגול חופשי'));
+        const m = await playRoundFlow(S, sk, bpm, { kind: 'practice' });
+        afterReview(p, sk, m); store.save();
+        await feedback(S, m, sk, { kind: 'practice' });
+        check(S);
+        frame(S, `<div class="card col center"><h3>${esc(sk.title)}</h3><p>עוד סיבוב?</p>
+          <div class="row" style="justify-content:center"><button class="btn" id="slower">🐢 לאט יותר</button><button class="btn primary huge" id="again">עוד סיבוב ▶</button><button class="btn" id="faster">🐇 מהר יותר</button></div>
+          <div class="row" style="justify-content:center"><button class="btn quiet" id="done">סיום</button></div></div>`);
+        const a = await new Promise((res, rej) => { S.waiter = { reject: rej }; ['again', 'slower', 'faster', 'done'].forEach(id => $('#' + id).onclick = () => { S.waiter = null; res(id); }); });
+        if (a === 'done') return;
+        if (a === 'slower') bpm = Math.max(36, bpm - 8); else if (a === 'faster') bpm = Math.min(220, bpm + 8);
+      }
+    }
     case 'challenge': {
       for (let r = 0; r < step.rounds; r++) {
         frame(S, readyCard(sk, step.bpm + r * 2, 'אתגר'));
