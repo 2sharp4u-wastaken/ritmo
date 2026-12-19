@@ -8,8 +8,10 @@ import * as store from './store.js';
 import { render, coachHTML, say, mood, $, $$, esc, toast, confirmBox, setVoice, hasHebrewVoice, hebrewVoices, voiceChoiceName, chooseVoice, voiceTest, stickHTML } from './ui.js';
 import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
-import { BEATS, BEAT_BY_ID, beatState, beatsMenu } from './beats.js';
-import { LIMBS, LIMB_BY_ID, limbState, limbsMenu, limbStars } from './limbs.js';
+import { BEATS, BEAT_BY_ID, beatState, beatsMenu, ROCK, openItem } from './beats.js';
+import { LIMBS, LIMB_BY_ID, limbState, limbsMenu, limbStars, LIMB_GAME } from './limbs.js';
+import { FILLS, FILL_BY_ID, fillState, fillsMenu, fillStars, FILL_GAME } from './fills.js';
+import { FEET, FOOT_BY_ID, footState, feetMenu, feetStars, FOOT_GAME } from './feet.js';
 import { LEVELS, LEVEL_BY_ID, levelState, recorderMenu, recorderStars } from './recorder.js';
 import { APP_VERSION, newerVersion, showUpdateBar } from './version.js';
 
@@ -109,6 +111,15 @@ function choose(title, opts, line) {
   return new Promise(res => $$('[data-v]').forEach(b => b.onclick = () => res(b.dataset.v)));
 }
 
+// ---------- links into a game ----------
+// #go=<game>/<item>, e.g. #go=fills/fill3: the practice notebook's QR codes open that exercise after the drummer is picked.
+const LINK_GAMES = { beats: ROCK, limbs: LIMB_GAME, fills: FILL_GAME, feet: FOOT_GAME };
+function takeLink() {
+  const m = location.hash.match(/^#go=(\w+)\/(\w+)$/); if (!m) return null;
+  window.history.replaceState(null, '', location.pathname + location.search); // window.: this module has its own history()
+  return { G: LINK_GAMES[m[1]], id: m[2] };
+}
+
 // ---------- home ----------
 export function home() {
   const p = store.active(); if (!p) return route();
@@ -129,6 +140,9 @@ export function home() {
   const games = [
     ['beats', '🎸', 'מקצבי רוק', `${BEATS.length} מקצבים`, BEATS.reduce((a, b) => a + beatState(p, b.id).stars, 0), BEATS.length * 3, 'g-rock'],
     ['limbs', '🦶', 'יד ורגל', `${LIMBS.length} תרגילים`, limbStars(p), LIMBS.length * 3, 'g-limbs'],
+    ['fills', '🥁', 'פילים', `${FILLS.length} פילים`, fillStars(p), FILLS.length * 3, 'g-fills'],
+    // the hi-hat pedal is heard only through an electronic kit
+    ...(p.settings.surface === 'kit' ? [['feet', '👟', 'רגל שמאל', `${FEET.length} תרגילים`, feetStars(p), FEET.length * 3, 'g-feet']] : []),
     ['recorder', '🎵', 'חלילית', `${LEVELS.length} שלבים`, recorderStars(p), LEVELS.length * 3, 'g-rec'],
   ];
   render(`
@@ -179,10 +193,17 @@ export function home() {
     else toast('השלב הזה ייפתח אחרי שתעבור את השלבים הקודמים 🔒');
   });
   $('#limbs').onclick = async () => { await audio.init(); limbsMenu(p, home); };
+  $('#fills').onclick = async () => { await audio.init(); fillsMenu(p, home); };
+  if ($('#feet')) $('#feet').onclick = async () => { await audio.init(); feetMenu(p, home); };
   $('#recorder').onclick = async () => { await audio.init(); recorderMenu(p, home); };
   $('#parents').onclick = () => parentGate();
   $('#homeUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#who').onclick = () => { store.setActive(null); picker(); };
+  const link = takeLink();
+  if (link && link.G) {
+    if (link.G.kitOnly && p.settings.surface !== 'kit') toast('את התרגיל הזה מנגנים על תופים חשמליים');
+    else openItem(link.G, p, link.id, home);
+  }
 }
 
 // ---------- parents ----------
@@ -212,6 +233,8 @@ const WEAK_TXT = {
   miss: 'מדלג על מכות', extra: 'מכות מיותרות (המקל קופץ)', rush: 'נוטה למהר לפני הטיק', drag: 'נוטה לאחר אחרי הטיק', unsteady: 'קצב לא יציב',
   double: 'המכה השנייה בדאבל חלשה', leftWeak: 'יד שמאל חלשה מימין', rightWeak: 'יד ימין חלשה משמאל', accent: 'אקצנט לא בולט', uneven: 'עוצמה לא אחידה',
   wrongHand: 'ידיים מתחלפות (ימין/שמאל)', footLate: 'הרגל מאחרת אחרי היד', kit_hat: 'היי-האט לא מדויק', kit_snare: 'סנר לא מדויק', kit_kick: 'בס לא מדויק', footEarly: 'הרגל ממהרת לפני היד',
+  kit_tom1: 'טום 1 לא מדויק', kit_tom2: 'טום 2 לא מדויק', kit_tom3: 'פלור לא מדויק', kit_crash: 'נחיתה על הקראש לא מדויקת',
+  kit_ride: 'רייד לא מדויק', kit_pedal: 'רגל שמאל (פדל היי-האט) לא מדויקת',
 };
 
 // The drummer whose data the parents' area shows; switching here doesn't change who is drumming.
@@ -273,6 +296,12 @@ function skills(p, el) {
     <div class="card scroll"><h3 style="margin-bottom:8px">🦶 יד ורגל</h3><table class="tbl"><thead><tr><th>תרגיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
       ${LIMBS.map(b => { const bs = limbState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
+    <div class="card scroll"><h3 style="margin-bottom:8px">🥁 פילים</h3><table class="tbl"><thead><tr><th>פיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
+      ${FILLS.map(b => { const bs = fillState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div class="card scroll"><h3 style="margin-bottom:8px">👟 רגל שמאל</h3><table class="tbl"><thead><tr><th>תרגיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
+      ${FEET.map(b => { const bs = footState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
+    </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">🎵 חלילית</h3><table class="tbl"><thead><tr><th>שלב</th><th>כוכבים</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
       ${LEVELS.map(l => { const ls = levelState(p, l.id); return `<tr><td>${l.n}. ${esc(l.title)}</td><td>${ls.plays ? '★'.repeat(ls.stars) || '—' : '—'}</td><td class="tnum">${ls.plays ? ls.best : '—'}</td><td class="tnum">${ls.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
@@ -297,10 +326,10 @@ function skills(p, el) {
 function history(p, el) {
   const ss = [...p.sessions].reverse().slice(0, 40);
   el.innerHTML = `<div class="card scroll"><table class="tbl"><thead><tr><th>תאריך</th><th>דקות</th><th>סיבובים</th><th>הכי טוב</th><th>נקודות</th><th>אירועים</th></tr></thead><tbody>
-    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.recorder ? '🎵 חלילית' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
+    ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.fills ? '🥁 פילים' : ''}${s.feet ? '👟 רגל שמאל' : ''}${s.recorder ? '🎵 חלילית' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">סיבובים אחרונים</h3><table class="tbl"><thead><tr><th>שלב</th><th>סוג</th><th>מהירות</th><th>ציון</th><th>סטייה ממוצעת</th><th>הערות</th></tr></thead><tbody>
-    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', practice: 'תרגול חופשי', beat: 'מקצב', limb: 'יד ורגל', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
+    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || FILL_BY_ID[r.skill] || FOOT_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', practice: 'תרגול חופשי', beat: 'מקצב', limb: 'יד ורגל', fill: 'פיל', foot: 'רגל שמאל', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
@@ -346,9 +375,9 @@ function settings(p, el) {
     if (!r.ok) { $('#kitName').innerHTML = micErrorHTML(r.reason); return; }
     $('#kitName').textContent = '✓ מחובר: ' + r.names.join(', ');
     const log = $('#kitLog'); if (kitOff) kitOff();
-    kitOff = audio.onMidi(({ note, vel, drum }) => {
+    kitOff = audio.onMidi(({ note, vel, drum, pad }) => {
       if (!document.contains(log)) { kitOff(); kitOff = null; return; }
-      log.insertAdjacentHTML('afterbegin', `<div><b>${DRUM_HE[drum]}</b> <span class="muted tnum">תו ${note} · עוצמה ${vel}</span></div>`);
+      log.insertAdjacentHTML('afterbegin', `<div><b>${DRUM_HE[pad] || DRUM_HE[drum]}</b> <span class="muted tnum">תו ${note} · עוצמה ${vel}</span></div>`);
       while (log.children.length > 6) log.lastChild.remove();
     });
   };

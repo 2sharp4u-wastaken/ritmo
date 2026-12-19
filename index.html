@@ -212,9 +212,13 @@ canvas.chart{width:100%;height:200px;display:block}
 .bgrid i{height:30px;border-radius:8px;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;font-style:normal;font-family:var(--f-display);font-weight:700;color:#fff;transition:transform .05s}
 .bgrid i.x.hat::after{content:"✕"} .bgrid i.x.snare::after,.bgrid i.x.kick::after{content:"●"}
 .bgrid i.x.hat{background:rgba(255,196,51,.25)} .bgrid i.x.snare{background:rgba(255,115,36,.45)} .bgrid i.x.kick{background:rgba(46,102,245,.55)}
+.bgrid i.x.ride::after,.bgrid i.x.pedal::after{content:"✕"} .bgrid i.x.crash::after{content:"✱"} .bgrid i.x.tom1::after,.bgrid i.x.tom2::after,.bgrid i.x.tom3::after{content:"●"}
+.bgrid i.x.ride{background:rgba(255,196,51,.25)} .bgrid i.x.crash{background:rgba(255,226,120,.4)} .bgrid i.x.pedal{background:rgba(160,120,255,.5)}
+.bgrid i.x.tom1{background:rgba(45,190,126,.45)} .bgrid i.x.tom2{background:rgba(45,190,126,.6)} .bgrid i.x.tom3{background:rgba(14,143,168,.65)}
 .bgrid i.on{outline:2px solid #fff} .bgrid i.x.on{transform:scale(1.12);filter:brightness(1.4)}
 .bgrid.mini i{height:10px;border-radius:3px;background:var(--sky)} .bgrid.mini i::after{content:none!important}
 .bgrid.mini i.x.hat{background:#FFE3A0} .bgrid.mini i.x.snare{background:var(--right)} .bgrid.mini i.x.kick{background:var(--left)}
+.bgrid.mini i.x.ride,.bgrid.mini i.x.crash{background:#FFE3A0} .bgrid.mini i.x.pedal{background:#B9A0FF} .bgrid.mini i.x.tom1,.bgrid.mini i.x.tom2{background:#2DBE7E} .bgrid.mini i.x.tom3{background:#0E8FA8}
 .bgrid i[data-j=perfect]{box-shadow:inset 0 0 0 3px #3BE39C}.bgrid i[data-j=good]{box-shadow:inset 0 0 0 3px #7FD6FF}.bgrid i[data-j=early],.bgrid i[data-j=late]{box-shadow:inset 0 0 0 3px #FFC433}.bgrid i[data-j=miss]{box-shadow:inset 0 0 0 3px #FF6B8B}
 .kithands{display:flex;justify-content:center;gap:10px;font-family:var(--f-display);font-size:15px}.kithands span{padding:3px 12px;border-radius:999px;color:#fff}.kithands .R{background:var(--right)}.kithands .L{background:var(--left)}
 .kitlog{display:flex;flex-direction:column;gap:2px;min-height:20px}
@@ -257,6 +261,8 @@ body{background:radial-gradient(1200px 600px at 100% -10%,#FFE9F3 0,transparent 
 .gbar{width:100%;height:8px;border-radius:4px;background:rgba(255,255,255,.3);margin-top:6px;overflow:hidden}.gbar i{display:block;height:100%;background:#fff;border-radius:4px}
 .g-rock{background:linear-gradient(135deg,#FF7324,#E5466B)}
 .g-limbs{background:linear-gradient(135deg,#1FB57A,#0E8FA8)}
+.g-fills{background:linear-gradient(135deg,#7A5CFF,#2E66F5)}
+.g-feet{background:linear-gradient(135deg,#B04DE0,#E5466B)}
 .g-rec{background:linear-gradient(135deg,#8E44E0,#EC407A)}
 details.journey summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px}
 details.journey summary::-webkit-details-marker{display:none}
