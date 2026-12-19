@@ -1,5 +1,6 @@
 // Falling-notes highway on canvas. Left lane = left hand, right lane = right hand.
 import { audio } from './audio.js';
+import { isLefty } from './ui.js';
 
 const JTEXT = { perfect: 'מושלם!', good: 'יופי', early: 'מוקדם', late: 'מאוחר', miss: 'פספוס', extra: 'מכה נוספת', wrong: 'יד אחרת!' };
 const JCOL = { perfect: '#3BE39C', good: '#7FD6FF', early: '#FFC433', late: '#FFC433', miss: '#FF6B8B', extra: '#B9C3E0', wrong: '#FF9F43' };
@@ -37,6 +38,9 @@ export class Highway {
     const xL = W / 2 - gap / 2 - laneW / 2, xR = W / 2 + gap / 2 + laneW / 2;
     const look = r ? Math.min(2.6, Math.max(1.5, r.beat * 2.4)) : 2, pps = (hitY - 10) / look;
     const yOf = t => hitY - (t - now) * pps;
+    // a left-handed drummer leads with the left hand: the lead hand ('R' inside) gets the left lane
+    const lefty = isLefty(), onLeft = h => (h === 'L') !== lefty, laneX = h => onLeft(h) ? xL : xR;
+    const colOf = h => onLeft(h) ? '#2E66F5' : '#FF7324', letter = h => lefty ? (h === 'R' ? 'L' : 'R') : h;
 
     // lanes
     [[xL, '46,102,245'], [xR, '255,115,36']].forEach(([x, c]) => {
@@ -49,13 +53,13 @@ export class Highway {
     }
     // pads
     const nowMs = performance.now();
-    [['L', xL, '#2E66F5', 'שמאל'], ['R', xR, '#FF7324', 'ימין']].forEach(([h, x, col, name]) => {
+    ['L', 'R'].map(h => [h, laneX(h), colOf(h), onLeft(h) ? 'שמאל' : 'ימין']).forEach(([h, x, col, name]) => {
       const f = Math.max(0, 1 - (nowMs - this.flashes[h]) / 180);
       g.fillStyle = col; g.globalAlpha = 0.35 + 0.65 * f;
       g.beginPath(); g.ellipse(x, hitY, laneW / 2 - 6 + f * 6, 22 + f * 4, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
       g.strokeStyle = '#fff'; g.globalAlpha = .55; g.lineWidth = 3; g.beginPath(); g.ellipse(x, hitY, laneW / 2 - 6, 22, 0, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
       g.fillStyle = '#fff'; g.font = '600 15px Fredoka, "Varela Round", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(`${h} · ${name}`, x, hitY + 42);
+      g.fillText(`${letter(h)} · ${name}`, x, hitY + 42);
     });
     if (!r) return;
     // notes
@@ -67,20 +71,20 @@ export class Highway {
       if (this.demo && n.t <= now && !n._demoHit) { n._demoHit = true; this.flashes[n.hand] = nowMs; }
       if (n.match && n.t < now) continue;
       if (y > H + 30) continue;
-      const x = n.hand === 'L' ? xL : xR, rad = n.acc ? 25 : 19, missed = !n.match && n.t < now - r.iv * 0.5 && !this.demo;
+      const x = laneX(n.hand), rad = n.acc ? 25 : 19, missed = !n.match && n.t < now - r.iv * 0.5 && !this.demo;
       if (this.demo && n.t < now) continue;
       g.globalAlpha = missed ? 0.35 : 1;
-      g.fillStyle = n.hand === 'L' ? '#2E66F5' : '#FF7324';
+      g.fillStyle = colOf(n.hand);
       g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
       g.lineWidth = n.acc ? 5 : 3; g.strokeStyle = n.acc ? '#FFC433' : 'rgba(255,255,255,.85)'; g.stroke();
-      g.fillStyle = '#fff'; g.font = `700 ${n.acc ? 22 : 18}px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.hand, x, y + 1);
+      g.fillStyle = '#fff'; g.font = `700 ${n.acc ? 22 : 18}px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(letter(n.hand), x, y + 1);
       g.globalAlpha = 1;
     }
     if (curPos !== this.lastPos && now >= r.t0 - 0.02) { this.lastPos = curPos; this.onPos && this.onPos(curPos); }
     // judgement pops
     this.pops.forEach(p => {
       const age = (nowMs - p.t) / 700; if (age > 1) return;
-      const x = p.lane === 'L' ? xL : p.lane === 'R' ? xR : W / 2;
+      const x = p.lane === 'L' || p.lane === 'R' ? laneX(p.lane) : W / 2;
       g.globalAlpha = 1 - age; g.fillStyle = p.col; g.font = '700 22px Fredoka, "Varela Round", sans-serif'; g.textAlign = 'center';
       g.fillText(p.text, x, hitY - 46 - age * 30); g.globalAlpha = 1;
     });

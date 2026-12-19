@@ -63,7 +63,7 @@ export function fingeringSVG(id, cls = '') {
   const nt = NOTES[id], col = nt.c;
   const ys = [0, 74, 110, 146, 200, 236, 272, 306];
   const hole = (i, x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" class="hole ${nt.holes[i] ? 'on' : ''}" style="${nt.holes[i] ? `fill:${col}` : ''}"/>`;
-  return `<svg class="fing ${cls}" viewBox="-2 0 136 350" role="img" aria-label="אצבוע של ${nt.he}">
+  return `<svg data-nomirror class="fing ${cls}" viewBox="-2 0 136 350" role="img" aria-label="אצבוע של ${nt.he}">
     <path d="M44 6 h32 l4 34 h-40 z" class="wood dark"/><rect x="40" y="38" width="40" height="300" rx="14" class="wood"/>
     <rect x="52" y="44" width="16" height="10" rx="3" fill="#7A5230"/>
     ${hole(0, 16, 74, 10)}<text x="16" y="98" class="ft">אגודל</text><text x="16" y="110" class="ft">מאחור</text>
@@ -164,7 +164,7 @@ export function recorderMenu(p, onExit, log = { ts: Date.now(), rounds: 0, xp: 0
   render(`
     <div class="row"><button class="iconbtn" id="back" aria-label="חזרה">→</button><h2 class="grow">🎵 חלילית</h2><span class="chip">⭐ ${recorderStars(p)} / ${LEVELS.length * 3}</span></div>
     ${coachHTML(line)}
-    <details class="card col rtips"><summary><b>🎵 איך מחזיקים ומנגנים</b></summary>
+    <details data-nomirror class="card col rtips"><summary><b>🎵 איך מחזיקים ומנגנים</b></summary>
       <div class="rtipgrid">${fingeringSVG('G4', 'small')}<ul class="small">
         <li><b>יד שמאל למעלה</b>, יד ימין למטה. האגודל של שמאל סוגר את החור מאחור.</li>
         <li>סוגרים חורים עם <b>הכריות של האצבעות</b>, עד הסוף, בלי רווחים.</li>

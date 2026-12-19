@@ -5,7 +5,7 @@ import { SKILLS, UNITS, BELTS, SKILL_BY_ID } from './curriculum.js';
 import { planSession, targetOf, startOf } from './coach.js';
 import { TIPS } from './grader.js';
 import * as store from './store.js';
-import { render, coachHTML, say, mood, $, $$, esc, toast, confirmBox, setVoice, hasHebrewVoice, hebrewVoices, voiceChoiceName, chooseVoice, voiceTest, stickHTML } from './ui.js';
+import { render, coachHTML, say, mood, $, $$, esc, toast, setLefty, confirmBox, setVoice, hasHebrewVoice, hebrewVoices, voiceChoiceName, chooseVoice, voiceTest, stickHTML } from './ui.js';
 import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
 import { BEATS, BEAT_BY_ID, beatState, beatsMenu, ROCK, openItem } from './beats.js';
@@ -19,8 +19,11 @@ const AVATARS = ['🦊', '🐯', '🐼', '🦁', '🐸', '🐙', '🦖', '🐧']
 
 export function route() {
   const p = store.active();
+  setLefty(p && p.settings.lefty);
   if (!store.all().length) return onboarding();
   if (!p) return picker();
+  // drummers set up before the left-handed option: ask once
+  if (p.onboarded && p.settings.lefty == null) return askHand(p).then(home);
   setVoice({ on: p.settings.voice, rate: p.settings.voiceRate });
   audio.setVolume(p.settings.volume ?? 0.9);
   if (!p.onboarded) return onboarding(p);
@@ -28,7 +31,19 @@ export function route() {
 }
 
 // ---------- profile picker ----------
+// Right- or left-handed drummer. Left-handed: the kit is set up mirrored, and the whole app flips ימין/שמאל.
+const HAND_OPTS = [
+  ['right', '🫱', 'ימני', 'יד ימין מובילה, בס ברגל ימין'],
+  ['left', '🫲', 'שמאלי', 'התופים מסודרים הפוך: יד שמאל מובילה, בס ברגל שמאל'],
+];
+async function askHand(p, name = p.name) {
+  setLefty(false);
+  const v = await choose(`${name}, איך אתה מתופף?`, HAND_OPTS, 'ימני או שמאלי?', true);
+  p.settings.lefty = v === 'left'; store.save(); setLefty(p.settings.lefty);
+}
+
 function picker() {
+  setLefty(false);
   render(`${coachHTML('מי מתופף היום?', true)}
     <div class="choice">${store.all().map(p => `<button data-id="${p.id}"><span class="em">${p.avatar}</span>${esc(p.name)}<small>${esc(BELTS[store.beltIndex(p)].name)}</small></button>`).join('')}
       <button data-new="1"><span class="em">➕</span>מתופף חדש</button></div>`);
@@ -65,13 +80,15 @@ async function onboarding(existing, backTo = null) {
       ['pillow', '🛋️', 'כרית או ספר', 'המקל לא קופץ, מחזק ידיים'],
       ['kit', '🎛️', 'תופים חשמליים', 'מחוברים למחשב בכבל USB'],
     ], 'על מה אתה מתופף?');
+    // 3b. right- or left-handed
+    draft.lefty = (await choose(`${draft.name}, איך אתה מתופף?`, HAND_OPTS, 'ימני או שמאלי?', true)) === 'left';
     // 4. headphones (an electronic kit plays into its own headphones and doesn't need the mic)
     draft.headphones = draft.surface === 'kit' ? false : (await choose('יש אוזניות?', [
       ['no', '🔈', 'בלי אוזניות', 'הטיק-טק מהרמקול'],
       ['yes', '🎧', 'עם אוזניות', 'מדויק יותר, מומלץ'],
     ], 'יש לך אוזניות? עם אוזניות אני שומע אותך יותר טוב.')) === 'yes';
     existing = store.create(draft.name, draft.avatar);
-    existing.settings.surface = draft.surface; existing.settings.headphones = draft.headphones; store.save();
+    existing.settings.surface = draft.surface; existing.settings.headphones = draft.headphones; existing.settings.lefty = draft.lefty; store.save(); setLefty(draft.lefty);
   }
   const p = existing;
   // 5. parents: microphone, or the electronic kit
@@ -105,8 +122,8 @@ function wizardCancel(on, backTo) {
   const b = $('#wizCancel'); b.hidden = !on; document.body.classList.toggle('wiz', on);
   b.onclick = () => { const p = store.active(); if (p && !p.onboarded) store.remove(p.id); store.setActive(backTo); location.reload(); };
 }
-function choose(title, opts, line) {
-  render(`${coachHTML(title)}<div class="choice">${opts.map(([v, em, t, s]) => `<button data-v="${v}"><span class="em">${em}</span>${t}<small>${s}</small></button>`).join('')}</div>`);
+function choose(title, opts, line, nomirror = false) {
+  render(`${coachHTML(title)}<div class="choice"${nomirror ? ' data-nomirror' : ''}>${opts.map(([v, em, t, s]) => `<button data-v="${v}"><span class="em">${em}</span>${t}<small>${s}</small></button>`).join('')}</div>`);
   say(line);
   return new Promise(res => $$('[data-v]').forEach(b => b.onclick = () => res(b.dataset.v)));
 }
@@ -340,6 +357,7 @@ function settings(p, el) {
   el.innerHTML = `
     <div class="card">
       <div class="setrow"><span class="lbl"><b>אורך אימון</b><br><span class="muted small">המאמן מתאים כמה סיבובים יהיו</span></span>${seg('sessionMin', [[5, '5 דק׳'], [10, '10'], [15, '15'], [20, '20']])}</div>
+      <div class="setrow" data-nomirror><span class="lbl"><b>מתופף ימני או שמאלי</b><br><span class="muted small">שמאלי: התופים מסודרים הפוך, וכל ההוראות במשחק מתהפכות (יד שמאל מובילה, בס ברגל שמאל, היי-האט ברגל ימין)</span></span>${seg('lefty', [['false', 'ימני'], ['true', 'שמאלי']])}</div>
       <div class="setrow"><span class="lbl"><b>משטח</b><br><span class="muted small">משנה מסנן, טיק-טק, יעדי מהירות (כרית: 10% לאט יותר)</span></span>${seg('surface', [['pad', 'פד'], ['pillow', 'כרית / ספר'], ['kit', 'תופים חשמליים']])}</div>
       ${S.surface === 'kit' ? `<div class="setrow col" style="align-items:stretch"><span class="lbl"><b>תופים חשמליים (MIDI)</b><br><span class="muted small">חברו את המודול בכבל USB, ולחצו "בדיקת תופים". הכו על כל תוף ובדקו שהשם נכון.</span></span>
         <div class="row"><b class="small">באימון התיפוף:</b>${seg('kitHands', [['split', 'ימין על טום, שמאל על סנר'], ['snare', 'הכל על הסנר']])}</div>
@@ -364,7 +382,7 @@ function settings(p, el) {
     <div class="card col"><h3>איפוס</h3><div class="row"><button class="btn danger" id="reset">איפוס ההתקדמות של ${esc(p.name)}</button><button class="btn quiet" id="del">מחיקת המתופף</button></div></div>`;
   $$('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => {
     let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
-    S[sg.dataset.key] = v; store.save(); setVoice({ on: S.voice, rate: S.voiceRate }); audio.setProfile(S.surface); parents('settings');
+    S[sg.dataset.key] = v; store.save(); if (sg.dataset.key === 'lefty' && p.id === store.active()?.id) setLefty(v); setVoice({ on: S.voice, rate: S.voiceRate }); audio.setProfile(S.surface); parents('settings');
   }));
   if ($('#voiceSel')) $('#voiceSel').onchange = e => chooseVoice(e.target.value);
   if ($('#voiceTest')) $('#voiceTest').onclick = async e => { const btn = e.currentTarget, log = $('#voiceLog'); btn.disabled = true; log.textContent = ''; await voiceTest(t => { log.textContent += (log.textContent ? '\n' : '') + t; }); btn.disabled = false; };

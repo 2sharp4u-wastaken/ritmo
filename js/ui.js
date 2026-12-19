@@ -5,6 +5,45 @@ export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function render(html) { stopSpeaking(); app.innerHTML = html; window.scrollTo(0, 0); }
+
+// ---------- left-handed drummers ----------
+// Inside the app 'R' always means the lead hand and 'L' the other one. For a left-handed drummer (the kit set up
+// mirrored) everything the child sees is flipped: ימין<->שמאל in every text, R<->L letters, and the highway lanes.
+// One observer does it for all screens; [data-nomirror] keeps a part as is (the recorder is held the same way by everyone).
+let lefty = false, obs = null;
+const WORD = { 'ימינה': 'שמאלה', 'שמאלה': 'ימינה', 'ימנית': 'שמאלית', 'שמאלית': 'ימנית', 'ימני': 'שמאלי', 'שמאלי': 'ימני', 'ימין': 'שמאל', 'שמאל': 'ימין' };
+const WORD_RE = /ימינה|שמאלה|ימנית|שמאלית|ימני|שמאלי|ימין|שמאל/g, LETTER_RE = /(^|[^A-Za-z])([RL]+)(?![A-Za-z])/g;
+export const mirrorText = s => s.replace(WORD_RE, w => WORD[w]).replace(LETTER_RE, (m, pre, rl) => pre + rl.replace(/[RL]/g, c => c === 'R' ? 'L' : 'R'));
+export const isLefty = () => lefty;
+export const shownHand = h => lefty && (h === 'R' || h === 'L') ? (h === 'R' ? 'L' : 'R') : h;
+const seen = new WeakMap();
+function fixText(n) {
+  if (seen.get(n) === n.nodeValue) return;
+  const el = n.parentElement;
+  if (!el || el.closest('[data-nomirror],script,style,textarea')) { seen.set(n, n.nodeValue); return; }
+  const v = mirrorText(n.nodeValue); seen.set(n, v); if (v !== n.nodeValue) n.nodeValue = v;
+}
+function fixAttrs(el) {
+  if (el.closest('[data-nomirror]')) return;
+  for (const a of ['aria-label', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v) { const m = mirrorText(v); if (m !== v) el.setAttribute(a, m); } }
+}
+function fixTree(root) {
+  if (root.nodeType === 3) return fixText(root);
+  if (root.nodeType !== 1) return;
+  fixAttrs(root); root.querySelectorAll('[aria-label],[title],[placeholder]').forEach(fixAttrs);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) fixText(t);
+}
+export function setLefty(on) {
+  on = !!on; document.body.classList.toggle('lefty', on);
+  if (on === lefty) return;
+  lefty = on;
+  if (on) {
+    fixTree(document.body);
+    obs = new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') fixText(m.target); else m.addedNodes.forEach(fixTree); } });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  } else { obs && obs.disconnect(); obs = null; }
+}
+
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- mascot: "ריתמו", a snare drum with sticks ----------
