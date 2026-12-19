@@ -7,13 +7,19 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export function render(html) { stopSpeaking(); app.innerHTML = html; window.scrollTo(0, 0); }
 
 // ---------- left-handed drummers ----------
-// Inside the app 'R' always means the lead hand and 'L' the other one. For a left-handed drummer (the kit set up
-// mirrored) everything the child sees is flipped: ימין<->שמאל in every text, R<->L letters, and the highway lanes.
+// Inside the app 'R' always means the lead hand and 'L' the other one, and the texts are written for a right-handed
+// drummer on a right-handed kit. Two things can flip what the child sees:
+//  - hands: a left-handed drummer leads with the left hand (ימין<->שמאל about hands, R<->L letters, highway lanes);
+//  - feet and sides: the kit's setup decides which foot plays the bass and on which side the drums are
+//    ("רגל ימין", "בצד שמאל"). On a pad the sides simply follow the drummer.
 // One observer does it for all screens; [data-nomirror] keeps a part as is (the recorder is held the same way by everyone).
-let lefty = false, obs = null;
+let lefty = false, feetFlip = false, obs = null;
 const WORD = { 'ימינה': 'שמאלה', 'שמאלה': 'ימינה', 'ימנית': 'שמאלית', 'שמאלית': 'ימנית', 'ימני': 'שמאלי', 'שמאלי': 'ימני', 'ימין': 'שמאל', 'שמאל': 'ימין' };
-const WORD_RE = /ימינה|שמאלה|ימנית|שמאלית|ימני|שמאלי|ימין|שמאל/g, LETTER_RE = /(^|[^A-Za-z])([RL]+)(?![A-Za-z])/g;
-export const mirrorText = s => s.replace(WORD_RE, w => WORD[w]).replace(LETTER_RE, (m, pre, rl) => pre + rl.replace(/[RL]/g, c => c === 'R' ? 'L' : 'R'));
+const WORD_RE = /([בוהלמש]?(?:רגל|צד)\s+)?(ימינה|שמאלה|ימנית|שמאלית|ימני|שמאלי|ימין|שמאל)/g, LETTER_RE = /(^|[^A-Za-z])([RL]+)(?![A-Za-z])/g;
+export const mirrorText = s => {
+  s = s.replace(WORD_RE, (m, foot, w) => (foot || '') + ((foot ? feetFlip : lefty) ? WORD[w] : w));
+  return lefty ? s.replace(LETTER_RE, (m, pre, rl) => pre + rl.replace(/[RL]/g, c => c === 'R' ? 'L' : 'R')) : s;
+};
 export const isLefty = () => lefty;
 export const shownHand = h => lefty && (h === 'R' || h === 'L') ? (h === 'R' ? 'L' : 'R') : h;
 const seen = new WeakMap();
@@ -33,11 +39,14 @@ function fixTree(root) {
   fixAttrs(root); root.querySelectorAll('[aria-label],[title],[placeholder]').forEach(fixAttrs);
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) fixText(t);
 }
-export function setLefty(on) {
-  on = !!on; document.body.classList.toggle('lefty', on);
-  if (on === lefty) return;
-  lefty = on;
-  if (on) {
+export function setMirror(hands, feet = hands) {
+  hands = !!hands; feet = !!feet; document.body.classList.toggle('lefty', hands);
+  if (hands === lefty && feet === feetFlip) return;
+  const was = lefty || feetFlip;
+  lefty = hands; feetFlip = feet;
+  // texts already flipped can't be flipped back in place; going back to fewer flips redraws from a clean page
+  if (was) { obs && obs.disconnect(); obs = null; if (document.readyState === 'complete' && app.childElementCount) { location.reload(); return; } }
+  if (hands || feet) {
     fixTree(document.body);
     obs = new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') fixText(m.target); else m.addedNodes.forEach(fixTree); } });
     obs.observe(document.body, { childList: true, subtree: true, characterData: true });

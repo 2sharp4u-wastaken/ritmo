@@ -70,7 +70,7 @@ export function gameMenu(G, p, onExit, log = { ts: Date.now(), rounds: 0, xp: 0,
     ${G.introHTML || ''}
     <div class="beatlist">${G.items.map(b => { const st = gameState(G, p, b.id);
       return `<button class="beatcard ${rec && rec.id === b.id ? 'now' : ''}" data-beat="${b.id}"><span class="num">${b.n}</span>${b.short ? `<small class="bname">${esc(b.short)}</small>` : ''}${gridHTML(G, b, true)}
-        <span class="meta">${starsHTML(st.stars)}<small>${st.plays ? `🥁 ${st.bpm || G.START}` : 'חדש'}</small></span></button>`; }).join('')}</div>`);
+        <span class="meta">${starsHTML(st.stars)}<small>${st.plays ? `🥁 ${st.bpm || startOf(G, p, b)}` : 'חדש'}</small></span></button>`; }).join('')}</div>`);
   say(line);
   $('#back').onclick = () => { finishLog(G, p, log); onExit(); };
   $$('[data-beat]').forEach(b => b.onclick = () => itemScreen(G, p, G.items.find(x => x.id === b.dataset.beat), onExit, log, null, { listen: true }));
@@ -86,7 +86,7 @@ function finishLog(G, p, log) {
 function itemScreen(G, p, item, onExit, log, result = null, { listen = false } = {}) {
   const st = gameState(G, p, item.id), idx = G.items.indexOf(item);
   const prev = G.items[idx - 1], next = G.items[idx + 1];
-  let bpm = st.bpm || G.START;
+  let bpm = st.bpm || startOf(G, p, item);
   const r = result;
   render(`
     <div class="row"><button class="iconbtn" id="back" aria-label="${G.backLabel}">→</button><h2 class="grow">${G.word} ${item.n}</h2>${starsHTML(st.stars)}</div>
@@ -307,10 +307,16 @@ class KitGrader {
   }
 }
 
+// a drummer whose bass drum is on the weaker foot (right-handed on a left-handed kit, or the other way) starts
+// patterns with a bass part a little slower
+const hasKick = item => item.rows.some(r => r.cls === 'kick' && r.on.length);
+export const startOf = (G, p, item) => store.weakBass(p) && hasKick(item) ? Math.max(G.FLOOR, G.START - 8) : G.START;
+const WEAK_BASS_TIP = 'הבס ברגל החלשה שלך, וזה בסדר: תנגן רק את הבס כמה פעמים לאט (יש תרגילים לזה במשחק "רגליים"), ואז תוסיף את הידיים.';
+
 function afterRound(G, p, item, bpm, m, log) {
   const st = gameState(G, p, item.id), before = st.stars;
   st.plays++; st.lastTs = Date.now(); st.best = Math.max(st.best, m.score);
-  if (bpm >= G.START) st.stars = Math.max(st.stars, m.stars);
+  if (bpm >= startOf(G, p, item)) st.stars = Math.max(st.stars, m.stars);
   let decision = null;
   if (m.score >= SPEEDUP_SCORE && bpm < G.TARGET) { st.bpm = bpm + speedUp(bpm, G.TARGET, m.score); decision = 'faster'; }
   else if (m.score < 55 && bpm > G.FLOOR) { st.bpm = bpm - STEP; decision = 'slower'; }
@@ -321,7 +327,8 @@ function afterRound(G, p, item, bpm, m, log) {
   store.save();
   if (m.stars >= 2) { audio.sfx('win'); if (m.stars === 3) confetti(70); } else if (m.stars === 0) audio.sfx('oops'); else audio.sfx('soft');
   const praise = m.stars === 3 ? G.praise3 : m.stars === 2 ? 'יפה מאוד!' : m.stars === 1 ? 'לא רע, יש התקדמות!' : 'זה בסדר, ככה לומדים.';
-  const w = m.weak[0], tip = w ? G.tips[w] || (TIPS[w] && TIPS[w].say) || '' : '';
+  const w = m.weak[0], tip0 = w ? G.tips[w] || (TIPS[w] && TIPS[w].say) || '' : '';
+  const tip = w === 'kit_kick' && store.weakBass(p) ? WEAK_BASS_TIP : tip0;
   const nx = G.items[item.n];
   const next = st.stars >= 2 && before < 2 && nx ? ` הבא בתור: ${G.word} ${nx.n}.` : '';
   return { m, xp, decision, nextBpm: st.bpm, line: [praise, tip, next.trim()].filter(Boolean).join(' ') };

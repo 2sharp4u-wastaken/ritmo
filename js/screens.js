@@ -5,7 +5,7 @@ import { SKILLS, UNITS, BELTS, SKILL_BY_ID } from './curriculum.js';
 import { planSession, targetOf, startOf } from './coach.js';
 import { TIPS } from './grader.js';
 import * as store from './store.js';
-import { render, coachHTML, say, mood, $, $$, esc, toast, setLefty, confirmBox, setVoice, hasHebrewVoice, hebrewVoices, voiceChoiceName, chooseVoice, voiceTest, stickHTML } from './ui.js';
+import { render, coachHTML, say, mood, $, $$, esc, toast, setMirror, confirmBox, setVoice, hasHebrewVoice, hebrewVoices, voiceChoiceName, chooseVoice, voiceTest, stickHTML } from './ui.js';
 import { calibrationFlow, ensureMic, micErrorHTML } from './calib.js';
 import { runSession, STEP_ICON, STEP_NAME } from './session.js';
 import { BEATS, BEAT_BY_ID, beatState, beatsMenu, ROCK, openItem } from './beats.js';
@@ -19,11 +19,12 @@ const AVATARS = ['🦊', '🐯', '🐼', '🦁', '🐸', '🐙', '🦖', '🐧']
 
 export function route() {
   const p = store.active();
-  setLefty(p && p.settings.lefty);
+  mirror(p);
   if (!store.all().length) return onboarding();
   if (!p) return picker();
-  // drummers set up before the left-handed option: ask once
-  if (p.onboarded && p.settings.lefty == null) return askHand(p).then(home);
+  // drummers set up before these options: ask once (the kit's setup is asked once per device)
+  if (p.onboarded && p.settings.lefty == null) return askHand(p).then(route);
+  if (p.onboarded && p.settings.surface === 'kit' && !store.kitSide()) return askKit().then(route);
   setVoice({ on: p.settings.voice, rate: p.settings.voiceRate });
   audio.setVolume(p.settings.volume ?? 0.9);
   if (!p.onboarded) return onboarding(p);
@@ -31,19 +32,30 @@ export function route() {
 }
 
 // ---------- profile picker ----------
-// Right- or left-handed drummer. Left-handed: the kit is set up mirrored, and the whole app flips ימין/שמאל.
+// Two separate things: the drummer is right- or left-handed (which hand leads), and the electronic kit is set up
+// one way for everyone on this device (which foot plays the bass, which side the toms and hi-hat are on).
+const mirror = p => { const m = store.mirrorOf(p); setMirror(m.hands, m.feet); };
 const HAND_OPTS = [
-  ['right', '🫱', 'ימני', 'יד ימין מובילה, בס ברגל ימין'],
-  ['left', '🫲', 'שמאלי', 'התופים מסודרים הפוך: יד שמאל מובילה, בס ברגל שמאל'],
+  ['right', '🫱', 'ימני', 'יד ימין מובילה'],
+  ['left', '🫲', 'שמאלי', 'יד שמאל מובילה'],
+];
+const KIT_OPTS = [
+  ['right', '➡️', 'סידור רגיל (ימני)', 'בס ברגל ימין, היי-האט בצד שמאל'],
+  ['left', '⬅️', 'סידור שמאלי', 'בס ברגל שמאל, היי-האט בצד ימין'],
 ];
 async function askHand(p, name = p.name) {
-  setLefty(false);
+  setMirror(false);
   const v = await choose(`${name}, איך אתה מתופף?`, HAND_OPTS, 'ימני או שמאלי?', true);
-  p.settings.lefty = v === 'left'; store.save(); setLefty(p.settings.lefty);
+  p.settings.lefty = v === 'left'; store.save();
+}
+async function askKit() {
+  setMirror(false);
+  const v = await choose('איך מסודרים התופים החשמליים? (שואלים פעם אחת, לכל השחקנים במכשיר הזה)', KIT_OPTS, 'איך מסודרים התופים?', true);
+  store.setKitSide(v);
 }
 
 function picker() {
-  setLefty(false);
+  setMirror(false);
   render(`${coachHTML('מי מתופף היום?', true)}
     <div class="choice">${store.all().map(p => `<button data-id="${p.id}"><span class="em">${p.avatar}</span>${esc(p.name)}<small>${esc(BELTS[store.beltIndex(p)].name)}</small></button>`).join('')}
       <button data-new="1"><span class="em">➕</span>מתופף חדש</button></div>`);
@@ -88,7 +100,9 @@ async function onboarding(existing, backTo = null) {
       ['yes', '🎧', 'עם אוזניות', 'מדויק יותר, מומלץ'],
     ], 'יש לך אוזניות? עם אוזניות אני שומע אותך יותר טוב.')) === 'yes';
     existing = store.create(draft.name, draft.avatar);
-    existing.settings.surface = draft.surface; existing.settings.headphones = draft.headphones; existing.settings.lefty = draft.lefty; store.save(); setLefty(draft.lefty);
+    existing.settings.surface = draft.surface; existing.settings.headphones = draft.headphones; existing.settings.lefty = draft.lefty; store.save();
+    if (draft.surface === 'kit' && !store.kitSide()) await askKit();
+    mirror(existing);
   }
   const p = existing;
   // 5. parents: microphone, or the electronic kit
@@ -159,7 +173,7 @@ export function home() {
     ['limbs', '🦶', 'יד ורגל', `${LIMBS.length} תרגילים`, limbStars(p), LIMBS.length * 3, 'g-limbs'],
     ['fills', '🥁', 'פילים', `${FILLS.length} פילים`, fillStars(p), FILLS.length * 3, 'g-fills'],
     // the hi-hat pedal is heard only through an electronic kit
-    ...(p.settings.surface === 'kit' ? [['feet', '👟', 'רגל שמאל', `${FEET.length} תרגילים`, feetStars(p), FEET.length * 3, 'g-feet']] : []),
+    ...(p.settings.surface === 'kit' ? [['feet', '👟', 'רגליים', `${FEET.length} תרגילים`, feetStars(p), FEET.length * 3, 'g-feet']] : []),
     ['recorder', '🎵', 'חלילית', `${LEVELS.length} שלבים`, recorderStars(p), LEVELS.length * 3, 'g-rec'],
   ];
   render(`
@@ -170,6 +184,12 @@ export function home() {
       <span class="chip" title="ימים ברצף">🔥 ${store.streakAlive(p)}</span>
     </div>
     ${coachHTML(line, true)}
+    ${store.weakBass(p) && !p.settings.openInfo ? `<div class="card col openinfo" id="openInfo" data-nomirror><h3>${p.settings.lefty ? '🫲 שמאלי על תופים בסידור ימני' : '🫱 ימני על תופים בסידור שמאלי'}</h3>
+      <p class="small">${p.settings.lefty
+        ? 'יד שמאל מובילה ומגיעה להיי-האט שבצד שמאל בלי להצליב ידיים. זה נקרא <b>נגינה פתוחה</b>, והרבה מתופפים מעדיפים אותה. הבס ברגל ימין, שהיא הרגל החלשה שלך.'
+        : 'יד ימין מובילה ומגיעה להיי-האט שבצד ימין בלי להצליב ידיים. זה נקרא <b>נגינה פתוחה</b>, והרבה מתופפים מעדיפים אותה. הבס ברגל שמאל, שהיא הרגל החלשה שלך.'}
+      ריתמו מתאים את עצמו: ההוראות לידיים לפי היד שלך, ההוראות לרגליים ולצדדים לפי התופים. מקצבים עם בס מתחילים קצת יותר לאט, ובמשחק <b>"רגליים"</b> יש תרגילי בס לבד לחיזוק הרגל.</p>
+      <div><button class="btn" id="openOk">הבנתי 👍</button></div></div>` : ''}
     <div class="card today">
       <svg class="goal" viewBox="0 0 84 84" aria-label="יעד יומי"><circle cx="42" cy="42" r="34" class="bg"/><circle cx="42" cy="42" r="34" class="fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}" transform="rotate(-90 42 42)"/>
         <text x="42" y="40" text-anchor="middle" class="n">${Math.floor(done / 60)}</text><text x="42" y="56" text-anchor="middle" class="u">מתוך ${p.settings.sessionMin}</text></svg>
@@ -214,6 +234,7 @@ export function home() {
   if ($('#feet')) $('#feet').onclick = async () => { await audio.init(); feetMenu(p, home); };
   $('#recorder').onclick = async () => { await audio.init(); recorderMenu(p, home); };
   $('#parents').onclick = () => parentGate();
+  if ($('#openOk')) $('#openOk').onclick = () => { p.settings.openInfo = true; store.save(); $('#openInfo').hidden = true; };
   $('#homeUpd').onclick = async () => { const v = await newerVersion(); if (v) showUpdateBar(v); else toast(location.protocol === 'file:' ? 'בקובץ מהמחשב אין בדיקת עדכונים' : 'זו הגרסה העדכנית ✓'); };
   $('#who').onclick = () => { store.setActive(null); picker(); };
   const link = takeLink();
@@ -316,7 +337,7 @@ function skills(p, el) {
     <div class="card scroll"><h3 style="margin-bottom:8px">🥁 פילים</h3><table class="tbl"><thead><tr><th>פיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
       ${FILLS.map(b => { const bs = fillState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
-    <div class="card scroll"><h3 style="margin-bottom:8px">👟 רגל שמאל</h3><table class="tbl"><thead><tr><th>תרגיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
+    <div class="card scroll"><h3 style="margin-bottom:8px">👟 רגליים</h3><table class="tbl"><thead><tr><th>תרגיל</th><th>כוכבים</th><th>מהירות</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
       ${FEET.map(b => { const bs = footState(p, b.id); return `<tr><td>${b.n}. ${esc(b.short)}</td><td>${bs.plays ? '★'.repeat(bs.stars) || '—' : '—'}</td><td class="tnum">${bs.bpm || '—'}</td><td class="tnum">${bs.plays ? bs.best : '—'}</td><td class="tnum">${bs.plays}</td></tr>`; }).join('')}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">🎵 חלילית</h3><table class="tbl"><thead><tr><th>שלב</th><th>כוכבים</th><th>ציון הכי טוב</th><th>ניסיונות</th></tr></thead><tbody>
@@ -346,7 +367,7 @@ function history(p, el) {
     ${ss.length ? ss.map(s => `<tr><td>${new Date(s.ts).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })} ${new Date(s.ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</td><td class="tnum">${Math.round(s.dur / 60)}</td><td class="tnum">${s.rounds}</td><td class="tnum">${s.best}</td><td class="tnum">${s.xp}</td><td>${(s.events || []).map(e => `${e.pass ? '🏅' : '✗'} ${esc(SKILL_BY_ID[e.skill]?.title || '')}`).join(', ')}${s.beats ? '🎸 מקצבי רוק' : ''}${s.limbs ? '🦶 יד ורגל' : ''}${s.fills ? '🥁 פילים' : ''}${s.feet ? '👟 רגל שמאל' : ''}${s.recorder ? '🎵 חלילית' : ''}${s.early ? ' (הופסק)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="muted">עוד אין אימונים.</td></tr>'}
     </tbody></table></div>
     <div class="card scroll"><h3 style="margin-bottom:8px">סיבובים אחרונים</h3><table class="tbl"><thead><tr><th>שלב</th><th>סוג</th><th>מהירות</th><th>ציון</th><th>סטייה ממוצעת</th><th>הערות</th></tr></thead><tbody>
-    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || FILL_BY_ID[r.skill] || FOOT_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', practice: 'תרגול חופשי', beat: 'מקצב', limb: 'יד ורגל', fill: 'פיל', foot: 'רגל שמאל', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
+    ${[...p.rounds].reverse().slice(0, 40).map(r => `<tr><td>${esc((SKILL_BY_ID[r.skill] || BEAT_BY_ID[r.skill] || LIMB_BY_ID[r.skill] || FILL_BY_ID[r.skill] || FOOT_BY_ID[r.skill] || LEVEL_BY_ID[r.skill])?.title || r.skill)}</td><td>${{ lesson: 'שיעור', test: 'מבחן', review: 'חזרה', warmup: 'חימום', remedial: 'ממוקד', challenge: 'אתגר', practice: 'תרגול חופשי', beat: 'מקצב', limb: 'יד ורגל', fill: 'פיל', foot: 'רגליים', recorder: 'חלילית' }[r.kind] || ''}</td><td class="tnum">${r.bpm ?? ''}</td><td class="tnum"><b>${r.score}</b></td><td class="tnum" dir="ltr">${r.meanOff != null ? (r.meanOff > 0 ? '+' : '') + Math.round(r.meanOff * 1000) + 'ms' : ''}</td><td class="small">${(r.weak || []).map(w => WEAK_TXT[w]).join(' · ')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
 
@@ -360,8 +381,9 @@ function settings(p, el) {
       <div class="setrow" data-nomirror><span class="lbl"><b>מתופף ימני או שמאלי</b><br><span class="muted small">שמאלי: התופים מסודרים הפוך, וכל ההוראות במשחק מתהפכות (יד שמאל מובילה, בס ברגל שמאל, היי-האט ברגל ימין)</span></span>${seg('lefty', [['false', 'ימני'], ['true', 'שמאלי']])}</div>
       <div class="setrow"><span class="lbl"><b>משטח</b><br><span class="muted small">משנה מסנן, טיק-טק, יעדי מהירות (כרית: 10% לאט יותר)</span></span>${seg('surface', [['pad', 'פד'], ['pillow', 'כרית / ספר'], ['kit', 'תופים חשמליים']])}</div>
       ${S.surface === 'kit' ? `<div class="setrow col" style="align-items:stretch"><span class="lbl"><b>תופים חשמליים (MIDI)</b><br><span class="muted small">חברו את המודול בכבל USB, ולחצו "בדיקת תופים". הכו על כל תוף ובדקו שהשם נכון.</span></span>
-        <div class="row"><b class="small">באימון התיפוף:</b>${seg('kitHands', [['split', 'ימין על טום, שמאל על סנר'], ['snare', 'הכל על הסנר']])}</div>
-        <p class="muted small">"ימין על טום, שמאל על סנר": ריתמו יודע איזו יד הכתה ובודק שהידיים לא מתחלפות. "הכל על הסנר": כמו על פד, בלי בדיקת ידיים.</p>
+        <div class="row" data-nomirror><b class="small">סידור התופים (לכל השחקנים):</b><div class="seg" id="kitSide">${KIT_OPTS.map(([v, , t]) => `<button data-ks="${v}" class="${store.kitSide() === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+        <div class="row"><b class="small">באימון התיפוף:</b>${seg('kitHands', [['split', 'יד אחת על טום, השנייה על סנר'], ['snare', 'הכל על הסנר']])}</div>
+        <p class="muted small">"טום וסנר": כל יד על התוף שבצד שלה, ריתמו יודע איזו יד הכתה ובודק שהידיים לא מתחלפות. "הכל על הסנר": כמו על פד, בלי בדיקת ידיים.</p>
         <div class="row"><button class="btn" id="kitTest">🎛️ בדיקת תופים</button><span class="small" id="kitName"></span></div>
         <div class="kitlog" id="kitLog"></div></div>` : ''}
       <div class="setrow"><span class="lbl"><b>אוזניות</b><br><span class="muted small">עם אוזניות: צלילי עזרה בתחילת שלב, אין סינון טיק-טק</span></span>${seg('headphones', [[false, 'בלי'], [true, 'עם']])}</div>
@@ -380,9 +402,10 @@ function settings(p, el) {
     <div class="card col"><h3>גיבוי</h3><p class="muted small">ההתקדמות נשמרת בדפדפן של המכשיר הזה. לגיבוי או להעברה למכשיר אחר:</p>
       <div class="row"><button class="btn" id="exp">ייצוא קובץ</button><label class="btn" for="imp">ייבוא קובץ</label><input type="file" id="imp" accept="application/json,.json" hidden></div></div>
     <div class="card col"><h3>איפוס</h3><div class="row"><button class="btn danger" id="reset">איפוס ההתקדמות של ${esc(p.name)}</button><button class="btn quiet" id="del">מחיקת המתופף</button></div></div>`;
-  $$('.seg').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => {
+  $$('[data-ks]').forEach(b => b.onclick = () => { store.setKitSide(b.dataset.ks); const a = store.active(); if (a) mirror(a); parents('settings'); });
+  $$('.seg[data-key]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.onclick = () => {
     let v = b.dataset.v; v = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
-    S[sg.dataset.key] = v; store.save(); if (sg.dataset.key === 'lefty' && p.id === store.active()?.id) setLefty(v); setVoice({ on: S.voice, rate: S.voiceRate }); audio.setProfile(S.surface); parents('settings');
+    S[sg.dataset.key] = v; store.save(); if (p.id === store.active()?.id) mirror(p); setVoice({ on: S.voice, rate: S.voiceRate }); audio.setProfile(S.surface); parents('settings');
   }));
   if ($('#voiceSel')) $('#voiceSel').onchange = e => chooseVoice(e.target.value);
   if ($('#voiceTest')) $('#voiceTest').onclick = async e => { const btn = e.currentTarget, log = $('#voiceLog'); btn.disabled = true; log.textContent = ''; await voiceTest(t => { log.textContent += (log.textContent ? '\n' : '') + t; }); btn.disabled = false; };

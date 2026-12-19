@@ -38,6 +38,7 @@ export function importAll(text) {
   const d = JSON.parse(text);
   if (!d || !d.profiles) throw new Error('bad');
   if (!d.parentPass && db.parentPass) d.parentPass = db.parentPass;
+  if (!d.kitSide && db.kitSide) d.kitSide = db.kitSide;
   db = d; save();
 }
 
@@ -47,6 +48,20 @@ async function hashPass(pw, salt) {
   if (globalThis.crypto?.subtle) return [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(b => b.toString(16).padStart(2, '0')).join('');
   let h = 0x811c9dc5; for (const b of data) h = Math.imul(h ^ b, 0x01000193) >>> 0; return 'f' + h.toString(16);
 }
+// The electronic kit stays set up one way ('right' | 'left'); each drummer is right- or left-handed on their own.
+export const kitSide = () => db.kitSide || null;
+export function setKitSide(v) { db.kitSide = v; save(); }
+const onKit = p => p.settings.surface === 'kit';
+// what to flip on screen: hands follow the drummer; feet and sides follow the kit (on a pad, the drummer)
+export function mirrorOf(p) {
+  if (!p) return { hands: false, feet: false };
+  const hands = !!p.settings.lefty, feet = onKit(p) && db.kitSide ? db.kitSide === 'left' : hands;
+  return { hands, feet };
+}
+// a right-handed drummer on a left-handed kit (or the other way): the bass drum is on the weaker foot
+export const weakBass = p => !!p && onKit(p) && !!db.kitSide && (db.kitSide === 'left') !== !!p.settings.lefty;
+// in the drum coach on a kit, which hand ('R' = lead) plays the tom: the hand on the tom's side of the kit
+export function tomHand(p) { const tomOnRight = (db.kitSide || (p.settings.lefty ? 'left' : 'right')) === 'right'; return tomOnRight !== !!p.settings.lefty ? 'R' : 'L'; }
 export function hasParentPass() { return !!db.parentPass; }
 export async function setParentPass(pw) { const salt = Math.random().toString(36).slice(2, 10); db.parentPass = { salt, hash: await hashPass(pw, salt) }; save(); }
 export async function checkParentPass(pw) { return !!db.parentPass && await hashPass(pw, db.parentPass.salt) === db.parentPass.hash; }

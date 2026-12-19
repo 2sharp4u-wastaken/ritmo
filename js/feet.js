@@ -5,7 +5,12 @@ import { gameState, gameMenu, gameStars } from './beats.js';
 const Q = [0, 2, 4, 6], ANDS = [1, 3, 5, 7], ALL = [0, 1, 2, 3, 4, 5, 6, 7];
 const ROWS = [['ride', 'רייד'], ['snare', 'סנר'], ['kick', 'בס'], ['pedal', 'רגל שמאל']];
 
-// [short name, which 8ths each limb plays, how to play it]
+// [short name, which 8ths each limb plays, how to play it, id]
+// The first two train the bass foot alone: everyone needs it, and on a kit set up for the other hand it is the weaker foot.
+const BASS = [
+  ['בס לבד', { kick: Q }, 'רגל ימין על הבס, על כל ספירה. העקב למעלה, והמקל של הפדל חוזר מהתוף אחרי כל מכה.', 'kick1'],
+  ['בס ב-1, 3 ו"ו"', { kick: [0, 3, 4, 7] }, 'רגל ימין לבד: 1, 2-ו, 3, 4-ו. כמו בהרבה מקצבי רוק. לאט ובשקט.', 'kick2'],
+];
 const LADDER = [
   ['רגל שמאל לבד', { pedal: Q }, 'העקב על הרצפה. לוחצים עם קדמת כף הרגל וסוגרים את ההיי-האט על כל ספירה.'],
   ['רגל שמאל ב-2 וב-4', { pedal: [2, 6] }, 'סוגרים את ההיי-האט רק ב-2 וב-4, כמו מחיאת כפיים בשיר.'],
@@ -17,8 +22,8 @@ const LADDER = [
   ['רוק, רגל על ה"ו"', { ride: Q, snare: [2, 6], kick: [0, 4], pedal: ANDS }, 'רייד ברבעים, ורגל שמאל על כל "ו", בין המכות של הידיים. האתגר הכי גדול!'],
 ];
 
-export const FEET = LADDER.map(([short, on, how], i) => ({
-  id: 'foot' + (i + 1), n: i + 1, short, title: `רגל שמאל ${i + 1}: ${short}`, how,
+export const FEET = [...BASS, ...LADDER.map((l, i) => [...l, 'foot' + (i + 1)])].map(([short, on, how, id], i) => ({
+  id, n: i + 1, short, title: `${i + 1}. ${short}`, how,
   rows: ROWS.filter(([cls]) => on[cls]).map(([cls, name]) => ({ cls, name, on: on[cls] })),
 }));
 export const FOOT_BY_ID = Object.fromEntries(FEET.map(b => [b.id, b]));
@@ -26,12 +31,12 @@ export const FOOT_BY_ID = Object.fromEntries(FEET.map(b => [b.id, b]));
 const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
 
 export const FOOT_GAME = {
-  key: 'feet', kind: 'foot', items: FEET, title: '👟 רגל שמאל', word: 'תרגיל', backLabel: 'כל התרגילים', kitOnly: true,
+  key: 'feet', kind: 'foot', items: FEET, title: '👟 רגליים', word: 'תרגיל', backLabel: 'כל התרגילים', kitOnly: true,
   START: 56, TARGET: 92, FLOOR: 44, counts: ['1', 'ו', '2', 'ו', '3', 'ו', '4', 'ו'], sayCount: true, dyn: 'none',
-  intro: 'רגל שמאל שולטת בהיי-האט: כשלוחצים על הפדל, שתי המצילות נסגרות ומשמיעות "צ\'יק". ' +
+  intro: 'קודם הבס לבד, ואז רגל שמאל על ההיי-האט: כשלוחצים על הפדל, שתי המצילות נסגרות ומשמיעות "צ\'יק". ' +
     'כשהרגל מנגנת את ההיי-האט, יד ימין עוברת לרייד. עובד רק בתופים חשמליים, כי המודול שולח לי כל לחיצה על הפדל.',
-  menuLine: (rec, played) => rec ? (played ? `ממשיכים עם תרגיל ${rec.n}?` : `בוא נלמד את רגל שמאל לנגן! מתחילים מתרגיל ${rec.n}.`) : 'כל התרגילים עם כוכבים! נסה להגיע לשלושה כוכבים בכולם.',
-  hint: 'ספרו בקול יחד עם הספירה הגדולה. השורה התחתונה היא רגל שמאל על פדל ההיי-האט.',
+  menuLine: (rec, played) => rec ? (played ? `ממשיכים עם תרגיל ${rec.n}?` : `בוא נלמד את הרגליים לנגן! מתחילים מתרגיל ${rec.n}.`) : 'כל התרגילים עם כוכבים! נסה להגיע לשלושה כוכבים בכולם.',
+  hint: 'ספרו בקול יחד עם הספירה הגדולה. השורה "בס" היא רגל ימין, והשורה "רגל שמאל" היא פדל ההיי-האט.',
   firstSay: 'קודם תקשיב, ואז תנגן איתי. לאט, ולספור בקול.',
   praise3: 'וואו! ארבע גפיים עובדות ביחד!',
   // a hand on the hi-hat pad instead of the ride counts too; the pedal row is only the hi-hat pedal
